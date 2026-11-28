@@ -416,6 +416,66 @@ export function createApp(core, { files, version }) {
     return send(200, out, headers);
   }
 
+  /**
+   * Review page for one agent video. GET only shows it (email scanners prefetch links); deciding is a
+   * same-origin form POST. Works without signing in: the HMAC-signed, expiring link is the credential.
+   */
+  async function reviewPage(req, token) {
+    const headers = htmlHeaders({ 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex' });
+    const card = (title, inner, tone = '') => send(200, authCard(title, inner, { tone }), headers);
+    const found = await core.agentReview(token).catch(() => null);
+    if (!found) return send(404, authCard('Link not valid', `<div class="auth-icon deny"></div><h1>This review link no longer works</h1><p class="muted">It expired, or the video was already revised. Open postlite to see the latest version.</p><a class="btn block" href="/#/agents">Open postlite</a>`, { tone: 'danger' }), headers);
+    let { sc, run } = found;
+    let done = null;
+    if (req.method === 'POST') {
+      if (!originOk(req)) return card('Try again', '<div class="auth-icon warn"></div><h1>Please use the buttons on the page</h1><p class="muted">The request did not come from this page.</p>');
+      const form = new URLSearchParams(await readText(req, 8192));
+      const action = form.get('action');
+      try {
+        const out = await sc.agents.decide(run.id, { action, note: form.get('note') || '', by: 'review link' });
+        done = action;
+        run = { ...run, state: out.state };
+      } catch (e) {
+        return card('Could not save', `<div class="auth-icon warn"></div><h1>${esc(e.message)}</h1><a class="btn block" href="/review/${esc(token)}">Back</a>`);
+      }
+    } else if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return send(405, 'Method not allowed', { allow: 'GET, POST' });
+    }
+    if (done) {
+      const msg = { approve: ['ok', 'Approved', 'It will be published at its scheduled time.'], changes: ['ok', 'Sent back to the agent', 'It is making a new version with your note. You will get a new link when it is ready.'], reject: ['deny', 'Rejected', 'The post and video were removed. The agent will avoid this next time.'] }[done];
+      return card(msg[1], `<div class="auth-icon ${msg[0]}"></div><h1>${msg[1]}</h1><p class="muted">${msg[2]}</p><a class="btn block" href="/#/agents">Open postlite</a>`);
+    }
+    const v = await sc.agents.getRun(run.id);
+    const agent = await sc.db.get('SELECT name FROM agents WHERE id = ? AND workspace_id = ?', v.agent_id, sc.workspaceId);
+    if (v.state !== 'review') {
+      return card('Already decided', `<div class="auth-icon ok"></div><h1>This video was ${esc(v.state)}</h1><p class="muted">${v.decided_by ? `By ${esc(v.decided_by)}.` : ''}</p><a class="btn block" href="/#/agents">Open postlite</a>`);
+    }
+    const g = v.post_id ? await sc.posts.getGroup(v.post_id) : null;
+    const s = await sc.settings.get();
+    const when = g?.publish_at ? new Intl.DateTimeFormat('en-GB', { timeZone: s.timezone, dateStyle: 'full', timeStyle: 'short' }).format(new Date(g.publish_at)) : 'not scheduled';
+    const caps = (g?.targets || []).map((t) => `<details class="rv-cap"><summary>${esc(t.account_name)} <span class="muted">${esc(t.provider)}</span></summary><p>${esc(t.caption || '')}</p></details>`).join('');
+    const html = `${pageHead('Review video')}<body class="auth-page"><main class="rv-wrap">
+<a class="auth-brand" href="/">${LOGO}<span>postlite</span></a>
+<section class="rv-card">
+  <div class="rv-video">${v.media?.url ? `<video controls playsinline preload="metadata" src="${esc(v.media.url)}"${v.media.poster ? ` poster="${esc(v.media.poster)}"` : ''}></video>` : '<p class="muted">The video is not available.</p>'}</div>
+  <div class="rv-body">
+    <div class="eyebrow">${esc(agent?.name || 'Agent')} · ${v.revision ? `version ${v.revision + 1}` : 'new video'}</div>
+    <h1>${esc(v.title || 'Untitled')}</h1>
+    ${v.rationale ? `<p class="muted">${esc(v.rationale)}</p>` : ''}
+    <dl class="kv-list rv-kv"><dt>Goes out</dt><dd>${esc(when)}</dd><dt>Length</dt><dd>${esc(String(v.seconds || '?'))} s</dd><dt>Channels</dt><dd>${esc((g?.targets || []).map((t) => t.account_name).join(', ') || '—')}</dd></dl>
+    ${caps ? `<div class="rv-caps">${caps}</div>` : ''}
+    <form method="post" class="rv-actions"><button class="btn primary block" name="action" value="approve">Approve</button></form>
+    <form method="post" class="rv-changes">
+      <label for="note">Or tell the agent what to change</label>
+      <textarea class="input" id="note" name="note" rows="3" maxlength="1000" placeholder="e.g. Shorter, and open with the number"></textarea>
+      <div class="rv-row"><button class="btn" name="action" value="changes">Request changes</button><button class="btn ghost danger" name="action" value="reject">Reject</button></div>
+    </form>
+    <p class="auth-meta">Link works until ${esc(new Date(v.review_expires_at).toISOString().slice(0, 10))}</p>
+  </div>
+</section></main></body></html>`;
+    return send(200, html, headers);
+  }
+
   async function route(req, ctx) {
     const url = new URL(req.url);
     const p = url.pathname;
@@ -439,6 +499,9 @@ export function createApp(core, { files, version }) {
       return files.serve(req, `public/${rel}`);
     }
     if (p === '/favicon.ico') return files.serve(req, 'public/favicon.svg');
+
+    // ---- One-tap review of agent videos (Access "Bypass" path: the signed link is the credential) ----
+    if (p.startsWith('/review/')) return reviewPage(req, decodeURIComponent(p.slice('/review/'.length)));
 
     // ---- Sign-in ----
     if (p === '/login') {

@@ -15,6 +15,7 @@ import { PLATFORM_PROVIDERS, MEDIA_TYPES } from '../posts.js';
 import { RETENTION_MODES, RETENTION_LABELS } from '../retention.js';
 import { appendSignature } from '../snippets.js';
 import { cleanRule, FREQUENCIES } from '../series.js';
+import { REVIEW_MODES, RUN_STATES } from '../agents.js';
 
 const DAY = 86400000;
 const S = (o) => ({ type: 'object', additionalProperties: false, ...o });
@@ -568,6 +569,90 @@ export const operations = [
     input: S({ required: ['series_id'], properties: { series_id: id('Series'), delete_future: { type: 'boolean' } } }),
     handler: async (core, i) => core.series.stop(i.series_id, { delete_future: i.delete_future !== false }),
   },
+  // ---- video agents ----
+  {
+    name: 'list_agents', method: 'GET', path: '/agents', scope: 'read', tags: ['agents'], readOnly: true,
+    summary: 'List video agents', description: 'Agents that plan, render and post short vertical videos on a cadence: brief, channels (account_ids), per_week, review mode (required | auto_after | none), monthly budget and spend this month, how many videos await review, next_run_at, last_error. ready tells whether this server can run them (needs ANTHROPIC_API_KEY, and FFMPEG_PATH with libass on the Node build).',
+    input: S({ properties: {} }),
+    handler: async (core) => ({ ready: { claude: core.agents.configured(), render: core.agents.canRender() }, agents: await core.agents.list() }),
+  },
+  {
+    name: 'get_agent', method: 'GET', path: '/agents/{agent_id}', scope: 'read', tags: ['agents'], readOnly: true,
+    summary: 'Get a video agent and its recent runs', description: 'The agent plus its last 20 runs: state (planning | rendering | review | approved | rejected | failed), title, rationale, the video (media), post_id, cost_usd, reviewer feedback, and review_url (a signed one-tap link) while a run awaits review.',
+    input: S({ required: ['agent_id'], properties: { agent_id: id('Agent') } }),
+    handler: async (core, i) => ({ agent: await core.agents.get(i.agent_id) }),
+  },
+  {
+    name: 'create_agent', method: 'POST', path: '/agents', scope: 'admin', tags: ['agents'],
+    summary: 'Create a video agent', description: 'An agent turns a brief into short vertical videos (animated text, 15–45 s) planned by Claude and rendered by this server, then posts them to the chosen channels at the next free posting slot. review: required (default; every video waits for a person), auto_after (approved automatically after auto_after_hours unless someone rejects or asks for changes), none (publishes without review). The first run starts within a minute. Keys in approval mode cannot create agents.',
+    input: S({ required: ['name', 'brief', 'account_ids'], properties: {
+      name: str('Name shown in alerts, e.g. "Daily money tips".'),
+      brief: str('What the channel is about, who it is for, the voice, and what to avoid. The more specific, the better the videos.'),
+      account_ids: { type: 'array', items: { type: 'string' }, description: 'Channels to post to (YouTube, Instagram, Facebook Pages, LinkedIn, X).' },
+      per_week: { type: 'integer', minimum: 1, maximum: 21, description: 'Videos per week. Default 3.' },
+      review: { type: 'string', enum: REVIEW_MODES },
+      auto_after_hours: { type: 'integer', minimum: 1, maximum: 168, description: 'review=auto_after only. Default 12.' },
+      style: S({ properties: { palette: { type: 'array', items: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }, maxItems: 4, description: 'Brand colours to build each video\'s palette from.' }, notes: str('Style notes, e.g. "calm, no exclamation marks".') } }),
+      research: { type: 'boolean', description: 'Let Claude search the web for timely angles while planning (adds a little cost).' },
+      monthly_budget_usd: { type: 'number', minimum: 0.5, maximum: 1000, description: 'Stop starting runs once this month\'s Claude spend reaches this. Default 10.' },
+    } }),
+    handler: async (core, i, p) => {
+      if (p.approval) throw new HttpError(403, 'Keys in approval mode cannot create agents.');
+      return { agent: await core.agents.create(i, { principal: p }) };
+    },
+  },
+  {
+    name: 'update_agent', method: 'PATCH', path: '/agents/{agent_id}', scope: 'admin', tags: ['agents'],
+    summary: 'Change or pause a video agent', description: 'Any field of create_agent, plus status active | paused. Resuming starts a run within a minute.',
+    input: S({ required: ['agent_id'], properties: {
+      agent_id: id('Agent'), name: str('Name.'), brief: str('Brief.'), account_ids: { type: 'array', items: { type: 'string' } }, per_week: { type: 'integer', minimum: 1, maximum: 21 },
+      review: { type: 'string', enum: REVIEW_MODES }, auto_after_hours: { type: 'integer', minimum: 1, maximum: 168 },
+      style: S({ properties: { palette: { type: 'array', items: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }, maxItems: 4 }, notes: str('Style notes.') } }),
+      research: { type: 'boolean' }, monthly_budget_usd: { type: 'number', minimum: 0.5, maximum: 1000 }, status: { type: 'string', enum: ['active', 'paused'] },
+    } }),
+    handler: async (core, i, p) => {
+      if (p.approval) throw new HttpError(403, 'Keys in approval mode cannot change agents.');
+      const { agent_id: aid, ...rest } = i;
+      return { agent: await core.agents.update(aid, rest) };
+    },
+  },
+  {
+    name: 'delete_agent', method: 'DELETE', path: '/agents/{agent_id}', scope: 'admin', tags: ['agents'], destructive: true,
+    summary: 'Delete a video agent', description: 'Deletes the agent and its run history. Posts it already created stay as normal posts.',
+    input: S({ required: ['agent_id'], properties: { agent_id: id('Agent') } }),
+    handler: async (core, i, p) => {
+      if (p.approval) throw new HttpError(403, 'Keys in approval mode cannot delete agents.');
+      return core.agents.remove(i.agent_id);
+    },
+  },
+  {
+    name: 'run_agent_now', method: 'POST', path: '/agents/{agent_id}/run', scope: 'write', tags: ['agents'],
+    summary: 'Make a video now', description: 'Starts a run right away instead of waiting for the cadence (counts toward per_week pacing and the monthly budget). Returns the run; poll get_agent_run until state is review (usually 1–3 minutes).',
+    input: S({ required: ['agent_id'], properties: { agent_id: id('Agent') } }),
+    handler: async (core, i) => ({ run: await core.agents.runNow(i.agent_id) }),
+  },
+  {
+    name: 'list_agent_runs', method: 'GET', path: '/agent-runs', scope: 'read', tags: ['agents'], readOnly: true,
+    summary: 'List agent runs', description: 'Runs across agents, newest first. Filter by agent_id or state, e.g. state=review for videos waiting on a decision.',
+    input: S({ properties: { agent_id: str('Agent id.'), state: { type: 'string', enum: RUN_STATES }, limit: { type: 'integer', minimum: 1, maximum: 200 } } }),
+    handler: async (core, i) => ({ runs: await core.agents.listRuns(i) }),
+  },
+  {
+    name: 'get_agent_run', method: 'GET', path: '/agent-runs/{run_id}', scope: 'read', tags: ['agents'], readOnly: true,
+    summary: 'Get an agent run', description: 'One run with its plan (scenes, palette, captions), video, post_id, cost and review_url.',
+    input: S({ required: ['run_id'], properties: { run_id: id('Run') } }),
+    handler: async (core, i) => ({ run: await core.agents.getRun(i.run_id) }),
+  },
+  {
+    name: 'review_agent_run', method: 'POST', path: '/agent-runs/{run_id}/review', scope: 'admin', tags: ['agents', 'approvals'],
+    summary: 'Approve, request changes to, or reject an agent video', description: 'approve: the post is scheduled (publish_at optional; past times publish now). changes: the agent re-plans and re-renders with your note (up to 3 times). reject: the post and video are removed; the note teaches the agent what to avoid. Keys in approval mode cannot review.',
+    input: S({ required: ['run_id', 'action'], properties: { run_id: id('Run'), action: { type: 'string', enum: ['approve', 'changes', 'reject'] }, note: str('What to change, or why it was rejected.'), publish_at: timeInput('approve only: a different time.') } }),
+    handler: async (core, i, p) => {
+      if (p.approval) throw new HttpError(403, 'Keys in approval mode cannot review agent videos. A person must decide.');
+      const tz = (await core.settings.get()).timezone;
+      return { run: await core.agents.decide(i.run_id, { action: i.action, note: i.note || '', by: p.email || p.name || 'admin', publish_at: parseTime(i.publish_at, tz) }) };
+    },
+  },
   // ---- alerts (notifications) ----
   {
     name: 'list_notifications', method: 'GET', path: '/notifications', scope: 'read', tags: ['alerts'], readOnly: true,
@@ -587,7 +672,7 @@ export const operations = [
   },
   {
     name: 'get_notification_prefs', method: 'GET', path: '/notifications/prefs', scope: 'read', tags: ['alerts'], readOnly: true,
-    summary: 'Your alert preferences and email status', description: 'prefs: post_failed (default true), post_published (false), account_reconnect (true), digest (false) + digest_time "HH:MM" in the workspace timezone, email (also send alerts by email when the server has email set up). email: {configured, transport smtp|resend|cloudflare|null, to, can_send, reason}.',
+    summary: 'Your alert preferences and email status', description: 'prefs: post_failed (default true), post_published (false), account_reconnect (true), agent_review (true), digest (false) + digest_time "HH:MM" in the workspace timezone, email (also send alerts by email when the server has email set up). email: {configured, transport smtp|resend|cloudflare|null, to, can_send, reason}.',
     input: S({ properties: {} }),
     handler: async (core, i, p) => {
       const user = await core.notifications.userFor(p);
@@ -597,8 +682,8 @@ export const operations = [
   },
   {
     name: 'update_notification_prefs', method: 'PATCH', path: '/notifications/prefs', scope: 'write', tags: ['alerts'],
-    summary: 'Change your alert preferences', description: 'Any of post_failed, post_published, account_reconnect, digest, email (booleans) and digest_time ("HH:MM", workspace timezone). Applies to the signed-in user only.',
-    input: S({ properties: { post_failed: { type: 'boolean' }, post_published: { type: 'boolean' }, account_reconnect: { type: 'boolean' }, digest: { type: 'boolean' }, digest_time: { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }, email: { type: 'boolean' } } }),
+    summary: 'Change your alert preferences', description: 'Any of post_failed, post_published, account_reconnect, agent_review, digest, email (booleans) and digest_time ("HH:MM", workspace timezone). Applies to the signed-in user only.',
+    input: S({ properties: { post_failed: { type: 'boolean' }, post_published: { type: 'boolean' }, account_reconnect: { type: 'boolean' }, agent_review: { type: 'boolean' }, digest: { type: 'boolean' }, digest_time: { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }, email: { type: 'boolean' } } }),
     handler: async (core, i, p) => {
       const user = await core.notifications.userFor(p);
       const prefs = await core.notifications.updatePrefs(user, i);
@@ -1343,7 +1428,7 @@ export async function execute(rootCore, op, input, principal, via) {
   }
 }
 
-const targetOf = (input, result) => input?.app || input?.series_id || input?.template_id || input?.signature_id || input?.tag_id || input?.brand_id || result?.brand?.id || input?.post_id || input?.account_id || input?.media_id || input?.webhook_id || input?.key_id || result?.post?.id || result?.media?.id || null;
+const targetOf = (input, result) => input?.app || input?.agent_id || input?.run_id || result?.agent?.id || input?.series_id || input?.template_id || input?.signature_id || input?.tag_id || input?.brand_id || result?.brand?.id || input?.post_id || input?.account_id || input?.media_id || input?.webhook_id || input?.key_id || result?.post?.id || result?.media?.id || null;
 function summarize(input) {
   if (!input) return null;
   const out = {};

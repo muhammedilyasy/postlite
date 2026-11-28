@@ -8,8 +8,8 @@ import { normEmail } from './tenant.js';
 import { zonedParts } from './shared/time.js';
 import { renderEmail } from './email.js';
 
-export const ALERT_KINDS = ['post_failed', 'post_published', 'account_reconnect', 'digest'];
-export const DEFAULT_PREFS = { post_failed: true, post_published: false, account_reconnect: true, digest: false, digest_time: '09:00', email: true };
+export const ALERT_KINDS = ['post_failed', 'post_published', 'account_reconnect', 'agent_review', 'digest'];
+export const DEFAULT_PREFS = { post_failed: true, post_published: false, account_reconnect: true, agent_review: true, digest: false, digest_time: '09:00', email: true };
 const MAX_EMAIL_ATTEMPTS = 3;
 const DAY = 86400000;
 const pad = (n) => String(n).padStart(2, '0');

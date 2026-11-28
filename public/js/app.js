@@ -8,6 +8,7 @@ import { renderAccounts, renderApprovals, renderAnalytics, renderSettings } from
 import { renderBrand } from './brands.js';
 import { renderMedia } from './library.js';
 import { bellButton, refreshBell } from './alerts.js';
+import { renderAgents } from './agents.js';
 
 const NAV = [
   ['dashboard', 'Dashboard', 'dashboard'],
@@ -16,6 +17,7 @@ const NAV = [
   ['new', 'New post', 'plus'],
   ['accounts', 'Accounts', 'accounts'],
   ['analytics', 'Analytics', 'analytics'],
+  ['agents', 'Agents', 'film'],
   ['approvals', 'Approvals', 'approvals'],
   ['settings', 'Settings', 'settings'],
 ];
@@ -83,7 +85,7 @@ function shell() {
       h('div', { class: 'sb-workspace' }, h('span', { class: 'ws-dot' }), h('span', { class: 'ws-name' }, new URL(state.settings.public_url).host)),
       h('nav', { class: 'nav' }, NAV.map(([id, label, ic]) => id === 'new'
         ? h('button', { class: 'nav-new', onclick: () => newPost() }, icon(ic, 16), h('span', {}, label), h('kbd', {}, 'N'))
-        : h('a', { href: `#/${id}`, 'data-nav': id, onclick: closeDrawer }, icon(ic, 16), h('span', { class: 'nl' }, label), id === 'approvals' ? h('span', { class: 'nbadge', id: 'approval-badge', hidden: true }) : null))),
+        : h('a', { href: `#/${id}`, 'data-nav': id, onclick: closeDrawer }, icon(ic, 16), h('span', { class: 'nl' }, label), id === 'approvals' ? h('span', { class: 'nbadge', id: 'approval-badge', hidden: true }) : id === 'agents' ? h('span', { class: 'nbadge', id: 'agent-badge', hidden: true }) : null))),
       h('div', { class: 'sb-foot' },
         h('a', { href: '/docs/setup/', target: '_blank', rel: 'noopener' }, icon('docs', 16), 'Docs'),
         h('a', { href: '/api/v1/openapi.json', target: '_blank', rel: 'noopener' }, icon('link', 16), 'API'),
@@ -101,7 +103,7 @@ function shell() {
       h('main', { id: 'view', tabindex: '-1' })));
 }
 
-const CRUMB = { dashboard: 'Dashboard', posts: 'Posts', media: 'Media', accounts: 'Accounts', analytics: 'Analytics', approvals: 'Approvals', settings: 'Settings' };
+const CRUMB = { dashboard: 'Dashboard', posts: 'Posts', media: 'Media', accounts: 'Accounts', analytics: 'Analytics', agents: 'Agents', approvals: 'Approvals', settings: 'Settings' };
 
 export async function route() {
   closeMenus();
@@ -121,6 +123,8 @@ export async function route() {
       case 'posts': return parts[1] ? await renderPostDetail(view, parts[1], params) : await renderPosts(view, params);
       case 'accounts': return parts[1] === 'brands' && parts[2] ? await renderBrand(view, parts[2]) : await renderAccounts(view, parts[1] === 'select' ? { select: parts[2] } : params);
       case 'media': return await renderMedia(view, params);
+      case 'agents': return await renderAgents(view, parts[1] || null);
+      case 'review': location.href = `/review/${parts[1] || ''}`; return;
       case 'approvals': return await renderApprovals(view);
       case 'analytics': return await renderAnalytics(view, params);
       case 'settings': return await renderSettings(view, { tab: parts[1] || '', focus: parts[2] || null });
@@ -136,9 +140,14 @@ export async function route() {
 export async function updateBadge() {
   refreshBell();
   try {
-    const { posts } = await api('GET', '/approvals');
+    const [{ posts }, { runs }] = await Promise.all([api('GET', '/approvals'), api('GET', '/agent-runs?state=review&limit=100')]);
+    // Agent videos are approved from Agents (with the video), so they are counted there, not twice.
+    const agentPosts = new Set(runs.map((r) => r.post_id));
+    const n = posts.filter((p) => !agentPosts.has(p.id)).length;
     const b = document.getElementById('approval-badge');
-    if (b) { b.textContent = posts.length || ''; b.hidden = !posts.length; }
+    if (b) { b.textContent = n || ''; b.hidden = !n; }
+    const ab = document.getElementById('agent-badge');
+    if (ab) { ab.textContent = runs.length || ''; ab.hidden = !runs.length; }
   } catch {}
 }
 

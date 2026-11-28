@@ -2,6 +2,7 @@
 // Cloudflare) into a config object. No filesystem access here; src/node/config.js adds the paths.
 import { normalizeTeamDomain, parseEmails } from './access.js';
 import { emailConfig } from './email.js';
+import { DEFAULT_MODEL } from './claude.js';
 
 const num = (v, d) => (v === undefined || v === null || v === '' || Number.isNaN(Number(v)) ? d : Number(v));
 const trimSlash = (s) => String(s || '').replace(/\/+$/, '');
@@ -127,6 +128,16 @@ export function getConfig(env = {}, { platform = 'node' } = {}) {
     fetchTimeoutMs: num(E('FETCH_TIMEOUT_MS'), 120000),
     // Alerts: email transports (SMTP on Node, Resend, Cloudflare send_email) + batching window.
     email: emailConfig(E),
+    // Video agents: Claude plans each video; the Node build renders it with ffmpeg (libass + libx264).
+    agents: {
+      apiKey: E('ANTHROPIC_API_KEY'),
+      baseUrl: trimSlash(E('ANTHROPIC_BASE_URL') || 'https://api.anthropic.com'),
+      model: E('AGENT_MODEL') || DEFAULT_MODEL,
+      font: E('VIDEO_FONT') || 'DejaVu Sans',
+      fontsDir: workers ? '' : E('VIDEO_FONTS_DIR'),
+      tickMs: num(E('AGENT_TICK_SECONDS'), 60) * 1000,
+      timeoutMs: num(E('AGENT_TIMEOUT_SECONDS'), 600) * 1000,
+    },
     notify: { batchMs: num(E('NOTIFY_BATCH_SECONDS'), 60) * 1000, retentionDays: num(E('NOTIFY_RETENTION_DAYS'), 90) },
   };
 }

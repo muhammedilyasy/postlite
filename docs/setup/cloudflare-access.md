@@ -14,7 +14,7 @@ This guide uses `postlite.example.com` and two allowed people. Swap in your own 
 | --- | --- |
 | Allowed emails | `teammate@example.com`, `owner@example.com` |
 | Protected (Allow policy) | `postlite.example.com` (everything not listed below) |
-| Public (Bypass), protected by postlite itself | `/m/*`, `/api/v1/*`, `/mcp`, `/healthz` |
+| Public (Bypass), protected by postlite itself | `/m/*`, `/api/v1/*`, `/mcp`, `/healthz`, and `/review/*` if you use [video agents](../agents.md) |
 | Cost | The Zero Trust **Free** plan is enough (up to 50 users) |
 
 > **Order matters.** Create the Access applications first. Then set the `.env` values and restart postlite.

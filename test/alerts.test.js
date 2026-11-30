@@ -167,7 +167,7 @@ test('alerts over SMTP: failed post → one in-app notification + one email (ded
     const fb = await app.seed('facebook');
     const p0 = await app.api('GET', '/notifications/prefs', { key });
     assert.equal(p0.status, 200, p0.text);
-    assert.deepEqual(p0.json.prefs, { post_failed: true, post_published: false, account_reconnect: true, digest: false, digest_time: '09:00', email: true });
+    assert.deepEqual(p0.json.prefs, { post_failed: true, post_published: false, account_reconnect: true, agent_review: true, digest: false, digest_time: '09:00', email: true });
     assert.equal(p0.json.email.configured, true);
     assert.equal(p0.json.email.transport, 'smtp');
     assert.equal(p0.json.email.to, 'owner@example.com');

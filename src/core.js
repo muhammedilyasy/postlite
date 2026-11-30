@@ -27,6 +27,8 @@ import { createSignatures, createTemplates } from './snippets.js';
 import { createSeries } from './series.js';
 import { createNotifications } from './notifications.js';
 import { createMailer } from './email.js';
+import { createAgents } from './agents.js';
+import { createClaude } from './claude.js';
 
 export function consoleLogger(level = 'info') {
   const order = { debug: 10, info: 20, warn: 30, error: 40, silent: 100 };
@@ -52,6 +54,9 @@ export function createCore({ cfg, db: rawDb, storage, runtime = {}, log = consol
   const apiKeys = createApiKeys({ db }); // authenticate() + rateLimit() only
   const scopes = new Map();
   const mailer = createMailer(cfg, runtime);
+  const claude = createClaude({ apiKey: cfg.agents?.apiKey, baseUrl: cfg.agents?.baseUrl, model: cfg.agents?.model, timeoutMs: cfg.agents?.timeoutMs });
+  // Agent videos render on Node only (ffmpeg); looked up per call so tests can swap the hook.
+  const renderer = () => (cfg.ffmpegPath && runtime.hooks?.renderVideo ? (plan) => runtime.hooks.renderVideo({ ffmpegPath: cfg.ffmpegPath, plan, font: cfg.agents?.font, fontsDir: cfg.agents?.fontsDir }) : null);
   // Node: send batched alert emails shortly after an alert (Workers: the cron does it every minute).
   let flushTimer = null;
   const kickEmail = () => {
@@ -132,6 +137,7 @@ export function createCore({ cfg, db: rawDb, storage, runtime = {}, log = consol
     sc.wipe = createWipe({ db, storage, ws, workspaces });
     sc.library = createLibrary({ db, ws, media, extraRefs: async () => (sc.series ? sc.series.activeMediaIds() : []) });
     sc.retention = createRetention({ db, cfg: wcfg, storage, ws, hooks: runtime.hooks || {}, audit: sc.audit, log, seriesMedia: () => sc.series.activeMediaIds() });
+    sc.agents = createAgents({ db, ws, cfg: wcfg, posts, settings, notifications: sc.notifications, media, claude, renderer, scheduler, log });
     sc.oauth = createOAuth(sc);
     scopes.set(ws, sc);
     return sc;
@@ -162,7 +168,7 @@ export function createCore({ cfg, db: rawDb, storage, runtime = {}, log = consol
   const allWorkspaceIds = async () => (await db.all('SELECT id FROM workspaces ORDER BY created_at')).map((r) => r.id);
 
   const core = {
-    cfg, db, storage, runtime, cipher, log, workspaces, scheduler, apiKeys, mailer, passwords: runtime.passwords,
+    cfg, db, storage, runtime, cipher, log, workspaces, scheduler, apiKeys, mailer, claude, passwords: runtime.passwords,
     media: { serve: rootMedia.serve, putPart: rootMedia.putPart, cleanupUploads: rootMedia.cleanupUploads },
     webhooks: delivery,
     analytics: analyticsLoop,
@@ -219,6 +225,29 @@ export function createCore({ cfg, db: rawDb, storage, runtime = {}, log = consol
       return out;
     },
 
+    /** Video agents: start due runs, advance in-flight ones, auto-approve overdue reviews (all workspaces). */
+    async runAgents({ budget = null, now = Date.now() } = {}) {
+      let n = 0;
+      const rows = await db.all(`SELECT DISTINCT workspace_id FROM agents WHERE status = 'active' /* ws:system */
+        UNION SELECT DISTINCT workspace_id FROM agent_runs WHERE state IN ('planning','rendering','review') /* ws:system */`);
+      for (const { workspace_id: ws } of rows) {
+        if (budget && !budget.has({ fetches: 3, queries: 25 })) break;
+        n += await scope(ws).agents.tick({ now, budget }).catch((e) => { log('warn', `agents ${ws}: ${e.message}`); return 0; });
+      }
+      return n;
+    },
+
+    /** A one-tap review link: find the workspace of the run and check the signature. */
+    async agentReview(token) {
+      const id = String(token || '').split('.')[0];
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+      const row = await db.get('SELECT workspace_id FROM agent_runs WHERE id = ? /* ws:system */', id);
+      if (!row) return null;
+      const sc = scope(row.workspace_id);
+      const run = await sc.agents.verifyToken(token);
+      return run ? { sc, run } : null;
+    },
+
     /** Housekeeping: token refresh/health (per workspace), audit pruning, expired upload sessions. */
     async maintenance({ budget = null } = {}) {
       for (const ws of await allWorkspaceIds()) {
@@ -242,6 +271,14 @@ export function createCore({ cfg, db: rawDb, storage, runtime = {}, log = consol
       if (Date.now() - lastSeries >= 10 * 60000 && budget.has({ fetches: 0, queries: 30 })) {
         await db.setSetting('series_at', String(Date.now()));
         out.series = await core.fillSeries({ budget });
+      }
+      if (budget.has({ fetches: 3, queries: 25 })) {
+        const lastAgents = Number((await db.getSetting('agents_at', '0')) || 0);
+        if (Date.now() - lastAgents >= 60000) {
+          await db.setSetting('agents_at', String(Date.now()));
+          const n = await core.runAgents({ budget }).catch((e) => { log('warn', `agents: ${e.message}`); return 0; });
+          if (n) out.agents = n;
+        }
       }
       out.webhooks = await delivery.deliverDue({ limit: cfg.budget.webhooks, budget });
       if (budget.has({ fetches: 2, queries: 8 })) {
@@ -282,12 +319,16 @@ export function createCore({ cfg, db: rawDb, storage, runtime = {}, log = consol
         const alerts = setInterval(() => { core.deliverNotifications().catch(() => {}); }, 60000);
         alerts.unref?.();
         core._alerts = alerts;
+        const agents = setInterval(() => { core.runAgents().catch(() => {}); }, cfg.agents?.tickMs || 60000);
+        agents.unref?.();
+        core._agents = agents;
       })();
     },
     async stop() {
       clearInterval(core._maint);
       clearInterval(core._series);
       clearInterval(core._alerts);
+      clearInterval(core._agents);
       clearTimeout(flushTimer);
       analyticsLoop.stop();
       delivery.stop();

@@ -36,6 +36,8 @@ export function createFakeState() {
     // Developer-app credentials the fake platforms accept (client_credentials, test exchanges, Google code exchange).
     apps: { meta: { id: 'meta-app', secret: 'meta-secret' }, instagram: { id: 'ig-app', secret: 'ig-secret' }, google: { id: 'g-client', secret: 'g-secret' }, x: { id: 'x-client-id-123', secret: 'x-client-secret' }, linkedin: { id: 'liclient123', secret: 'li-secret-xyz' }, linkedinPages: null },
     xl: xLinkedInState(),
+    // Fake Claude Messages API (/anthropic/v1/messages): returns `claudePlan` as the structured answer.
+    claude: { calls: [], refuse: false, failNext: 0, plan: null },
   };
 }
 
@@ -371,6 +373,29 @@ export function startFake({ port = 0, host = '127.0.0.1', state = createFakeStat
       if (url.pathname === '/yt/youtube/v3/playlistItems') return json(res, 200, { items: [{ snippet: { title: 'Old video', publishedAt: new Date(Date.now() - 10 * 86400000).toISOString(), thumbnails: {} }, contentDetails: { videoId: 'oldvid1', videoPublishedAt: new Date(Date.now() - 10 * 86400000).toISOString() } }] });
       if (url.pathname === '/yt/youtube/v3/videos') return json(res, 200, { items: String(q.get('id')).split(',').map((id) => ({ id, statistics: { viewCount: '321', likeCount: '12', commentCount: '3' } })) });
     }
+    // Local verification: POST a plan here and the fake Claude answers with it.
+    if (seg === 'anthropic' && url.pathname === '/anthropic/_plan' && req.method === 'POST') { state.claude.plan = body && body.scenes ? body : null; return json(res, 200, { ok: true }); }
+    if (seg === 'anthropic' && url.pathname === '/anthropic/v1/messages' && req.method === 'POST') {
+      const c = state.claude;
+      c.calls.push({ headers: req.headers, body });
+      if (req.headers['x-api-key'] !== 'sk-ant-test') return json(res, 401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+      if (c.failNext > 0) { c.failNext--; return json(res, 529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }, { 'retry-after': '0' }); }
+      const usage = { input_tokens: 1200, output_tokens: 900, server_tool_use: { web_search_requests: body.tools ? 1 : 0 } };
+      if (c.refuse) return json(res, 200, { id: 'msg_fake', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: 'refusal', stop_details: { type: 'refusal', category: null, explanation: 'Not something I can help with.' }, usage });
+      const n = c.calls.length;
+      const plan = c.plan || {
+        title: `Fake video ${n}`, hook: 'A hook', palette: { background: '#101014', surface: '#1a1530', text: '#f5f5f7', accent: '#a78bfa' },
+        scenes: [
+          { layout: 'title', heading: `Fake video ${n}`, body: '', items: [], seconds: 3 },
+          { layout: 'stat', heading: '42%', body: 'of tests pass on the first try', items: [], seconds: 3 },
+          { layout: 'list', heading: 'Three things', body: '', items: ['One', 'Two', 'Three'], seconds: 4 },
+          { layout: 'cta', heading: 'Follow for more', body: '', items: [], seconds: 2 },
+        ],
+        captions: { youtube_title: `Fake video ${n}`, youtube_description: 'Description #Shorts', youtube_tags: ['test'], instagram: 'Caption for Instagram #test', facebook: 'Caption for Facebook', linkedin: 'Caption for LinkedIn', x: 'Caption for X' },
+        rationale: 'Because tests.',
+      };
+      return json(res, 200, { id: `msg_${n}`, type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: JSON.stringify(plan) }], stop_reason: 'end_turn', usage });
+    }
     if (await xl(seg, req, res, url, q, body, buf)) return;
     if (seg === 'yta') {
       if (!ytAuth(req, res)) return;
@@ -404,6 +429,7 @@ export function startFake({ port = 0, host = '127.0.0.1', state = createFakeStat
           INSTAGRAM_APP_ID: state.apps.instagram.id, INSTAGRAM_APP_SECRET: state.apps.instagram.secret,
           GOOGLE_CLIENT_ID: state.apps.google.id, GOOGLE_CLIENT_SECRET: state.apps.google.secret,
           X_API_BASE_URL: `${base}/xapi`, X_WWW_URL: `${base}/xwww`, LINKEDIN_API_BASE_URL: `${base}/liapi`, LINKEDIN_WWW_URL: `${base}/liwww`,
+          ANTHROPIC_BASE_URL: `${base}/anthropic`, ANTHROPIC_API_KEY: 'sk-ant-test',
           X_CLIENT_ID: state.apps.x.id, X_CLIENT_SECRET: state.apps.x.secret, LINKEDIN_CLIENT_ID: state.apps.linkedin.id, LINKEDIN_CLIENT_SECRET: state.apps.linkedin.secret,
         }),
       });

@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video agents · postlite</title>
+<meta name="description" content="postlite video agents plan, render and schedule short vertical videos with Claude, on your own server. You approve each one with a single tap from your phone.">
+<meta name="theme-color" content="#08080a">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="postlite video agents: Claude makes the videos, you tap approve">
+<meta property="og:description" content="Describe a channel once. An agent plans, renders and schedules short vertical videos, and waits for your one-tap approval.">
+<meta property="og:image" content="https://postlite.tech/assets/agents-dashboard.png">
+<link rel="preload" href="/assets/inter-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<style>
+/* ---------- video agents page ---------- */
+.ag-hero { padding-bottom: 40px; }
+.ag-hero h1 { max-width: 900px; }
+
+/* hero stage: phone with the real render, flanked by status cards */
+.ag-stage { position: relative; margin: 72px auto 0; max-width: 980px; height: 640px; display: grid; place-items: start center; }
+.ag-card { position: absolute; display: flex; gap: 12px; align-items: center; padding: 12px 16px 12px 12px; border-radius: 14px; background: rgba(18,18,22,.82); border: 1px solid var(--line-2); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); font-size: 13.5px; text-align: left; box-shadow: 0 20px 50px -15px rgba(0,0,0,.8); animation: bob 6s ease-in-out infinite; z-index: 4; }
+.ag-card small { display: block; color: var(--text-3); font: 11.5px/1.4 var(--mono); margin-top: 2px; }
+.ag-card .ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--violet-bg); color: var(--violet-2); }
+.ag-card .ic svg { width: 17px; height: 17px; }
+.ag-card.c1 { left: 0; top: 70px; }
+.ag-card.c2 { right: 0; top: 200px; animation-delay: -2s; }
+.ag-card.c3 { left: 40px; top: 400px; animation-delay: -4s; }
+.ag-card.c4 { right: 30px; top: 500px; animation-delay: -3s; }
+@media (max-width: 900px) { .ag-stage { height: auto; } .ag-card { display: none; } }
+
+/* ---------- how it works: reuse .pipe ---------- */
+.pipe .step .dot svg { width: 20px; height: 20px; }
+
+/* ---------- interactive review ---------- */
+.review { margin-top: 64px; display: grid; grid-template-columns: 380px 1fr; gap: 64px; align-items: center; }
+.rvp { width: 100%; max-width: 360px; margin: 0 auto; border-radius: 30px; padding: 9px; background: linear-gradient(160deg, #2a2a31, #111114 40%, #1c1c21); box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 50px 100px -30px rgba(0,0,0,.9), 0 0 100px -30px rgba(139,92,246,.45); }
+.rvp-in { border-radius: 22px; background: var(--bg-1); overflow: hidden; }
+.rvp-top { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--line); font: 12px/1 var(--mono); color: var(--text-3); }
+.rvp-top b { color: var(--text); font: 600 13px var(--sans); letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
+.rvp-top b img { width: 18px; height: 18px; }
+.rvp-body { padding: 16px; }
+.rvp-media { display: grid; grid-template-columns: 112px 1fr; gap: 14px; }
+.rvp-media video { width: 112px; aspect-ratio: 9 / 16; border-radius: 12px; background: #0d0f12; border: 1px solid var(--line); object-fit: cover; }
+.rvp .eb { font: 500 10.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--violet-2); }
+.rvp h4 { margin: 8px 0 6px; font-size: 15.5px; line-height: 1.25; letter-spacing: -.02em; }
+.rvp .why { color: var(--text-2); font-size: 12.5px; line-height: 1.5; margin: 0; }
+.rvp dl { margin: 14px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 12.5px; }
+.rvp dt { color: var(--text-3); }
+.rvp dd { margin: 0; }
+.rvp-acts { display: grid; gap: 8px; margin-top: 16px; }
+.rvp-acts button { width: 100%; height: 42px; border-radius: 11px; font: 500 14px var(--sans); cursor: pointer; border: 1px solid var(--line-2); background: rgba(255,255,255,.03); color: var(--text); transition: background .2s, border-color .2s, transform .15s; }
+.rvp-acts button:hover { background: rgba(255,255,255,.07); border-color: var(--line-3); }
+.rvp-acts button:active { transform: scale(.98); }
+.rvp-acts .yes { background: #f4f4f5; color: #0b0b0c; border-color: transparent; }
+.rvp-acts .yes:hover { background: #fff; }
+.rvp-acts .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rvp-acts .no { color: var(--red); }
+.rvp-note { display: none; margin-top: 14px; }
+.rvp-note.on { display: block; }
+.rvp-note textarea { min-height: 76px; font-size: 13px; padding: 10px 12px; border-radius: 10px; }
+.rvp-note .sugg { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 10px; }
+.rvp-note .sugg button { font: 12px var(--sans); padding: 5px 9px; border-radius: 999px; border: 1px dashed var(--line-3); background: transparent; color: var(--text-2); cursor: pointer; }
+.rvp-note .sugg button:hover { color: var(--text); border-style: solid; }
+.rvp-state { display: none; text-align: center; padding: 26px 8px 10px; }
+.rvp-state.on { display: block; }
+.rvp-state .big { width: 52px; height: 52px; border-radius: 16px; margin: 0 auto 14px; display: grid; place-items: center; }
+.rvp-state .big svg { width: 24px; height: 24px; }
+.rvp-state h5 { margin: 0; font-size: 16px; letter-spacing: -.02em; }
+.rvp-state p { margin: 6px 0 0; color: var(--text-2); font-size: 13px; }
+.rvp-state .prog { height: 4px; border-radius: 4px; background: var(--line-2); overflow: hidden; margin: 18px 10px 0; }
+.rvp-state .prog i { display: block; height: 100%; width: 0; background: var(--violet-2); box-shadow: 0 0 10px var(--violet); }
+.rvp-state .back { margin-top: 18px; font: 12.5px var(--sans); color: var(--violet-2); background: none; border: 0; cursor: pointer; }
+.rev-tag { display: inline-flex; gap: 6px; align-items: center; font: 500 10.5px/1 var(--mono); color: var(--amber); border: 1px solid rgba(251,191,36,.35); background: rgba(251,191,36,.08); padding: 4px 7px; border-radius: 999px; }
+.rev-tag::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.log { margin-top: 28px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg-1); font: 12.5px/1.6 var(--mono); padding: 14px 16px; min-height: 132px; color: var(--text-2); }
+.log div { opacity: 0; transform: translateY(4px); animation: fadein .4s var(--ease) forwards; }
+.log .t { color: var(--text-3); margin-right: 10px; }
+.log .k { color: var(--violet-3); }
+.log .g { color: var(--green); }
+.log .r { color: var(--red); }
+@keyframes fadein { to { opacity: 1; transform: none; } }
+@media (max-width: 960px) { .review { grid-template-columns: 1fr; gap: 40px; } }
+
+/* ---------- editor ---------- */
+.editor { margin-top: 64px; display: grid; grid-template-columns: 1.1fr .9fr; border: 1px solid var(--line-2); border-radius: var(--r-xl); background: var(--bg-1); overflow: hidden; }
+.ed-l { padding: 30px; border-right: 1px solid var(--line); display: grid; gap: 20px; align-content: start; }
+.ed-r { padding: 30px; display: flex; flex-direction: column; gap: 18px; background: radial-gradient(400px 260px at 100% 0%, rgba(139,92,246,.14), transparent 70%); }
+.fld > label, .fld > .lb { display: flex; justify-content: space-between; font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); margin-bottom: 9px; }
+.fld input[type=text] { width: 100%; height: 42px; background: var(--bg); border: 1px solid var(--line-2); border-radius: 10px; color: var(--text); font: 14.5px var(--sans); padding: 0 12px; }
+.fld input[type=text]:focus { outline: none; border-color: rgba(139,92,246,.6); box-shadow: 0 0 0 3px rgba(139,92,246,.15); }
+.fld textarea { min-height: 96px; font-size: 14px; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg); }
+.seg button { height: 34px; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); font: 500 13px var(--sans); cursor: pointer; transition: background .2s, color .2s; }
+.seg button.on { background: var(--bg-3); color: var(--text); box-shadow: 0 0 0 1px var(--line-2) inset; }
+.range { display: flex; align-items: center; gap: 14px; }
+.range input { flex: 1; accent-color: var(--violet); }
+.range output { font: 500 14px var(--mono); min-width: 64px; text-align: right; }
+.hours { display: none; margin-top: 10px; }
+.hours.on { display: flex; }
+.warn-none { display: none; margin-top: 10px; font-size: 13px; color: var(--amber); }
+.warn-none.on { display: block; }
+.sum h4 { margin: 0; font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
+.sum p { font-size: 19px; line-height: 1.5; letter-spacing: -.015em; margin: 14px 0 0; }
+.sum p b { color: var(--violet-3); font-weight: 500; }
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 4px; }
+.week div { border: 1px solid var(--line); border-radius: 10px; padding: 8px 6px 10px; text-align: center; font: 10.5px var(--mono); color: var(--text-3); min-height: 76px; background: rgba(255,255,255,.015); }
+.week div span { display: block; margin: 6px auto 0; width: 22px; height: 38px; border-radius: 5px; background: linear-gradient(180deg, #2b2340, #17141f); border: 1px solid rgba(139,92,246,.45); transform: scale(.4); opacity: 0; transition: transform .35s var(--ease), opacity .35s; }
+.week div span.on { transform: none; opacity: 1; }
+.costline { display: flex; justify-content: space-between; font: 12.5px var(--mono); color: var(--text-2); border-top: 1px solid var(--line); padding-top: 16px; margin-top: auto; }
+.costline b { color: var(--text); font-weight: 500; }
+@media (max-width: 900px) { .editor { grid-template-columns: 1fr; } .ed-l { border-right: 0; border-bottom: 1px solid var(--line); } .ed-l, .ed-r { padding: 22px; } }
+
+/* ---------- modes ---------- */
+.modes { margin-top: 56px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.mode { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 26px; background: var(--bg-1); position: relative; }
+.mode.rec { border-color: rgba(139,92,246,.45); background: radial-gradient(300px 180px at 50% 0%, rgba(139,92,246,.14), transparent 70%), var(--bg-1); }
+.mode .tg { font: 500 11px/1 var(--mono); color: var(--text-3); letter-spacing: .06em; }
+.mode.rec .tg { color: var(--violet-3); }
+.mode h3 { margin: 14px 0 8px; font-size: 20px; }
+.mode p { margin: 0; color: var(--text-2); font-size: 14.5px; }
+.mode .tl { margin-top: 22px; display: flex; align-items: center; gap: 8px; font: 11.5px var(--mono); color: var(--text-3); }
+.mode .tl i { flex: 1; height: 1px; background: var(--line-3); }
+.mode .tl em { font-style: normal; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line-2); color: var(--text-2); white-space: nowrap; }
+.mode .tl em.v { color: var(--violet-3); border-color: rgba(139,92,246,.45); }
+@media (max-width: 900px) { .modes { grid-template-columns: 1fr; } }
+
+/* ---------- memory ---------- */
+.mem { margin-top: 64px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+.hist { border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--bg-1); overflow: hidden; }
+.hist-h { display: flex; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
+.hrow { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.hrow:last-child { border-bottom: 0; }
+.hrow b { font-weight: 500; font-size: 14px; letter-spacing: -.01em; }
+.hrow .v { font: 12px var(--mono); color: var(--text-2); text-align: right; }
+.hrow .n { grid-column: 1 / -1; font-size: 13px; color: var(--text-3); }
+.hrow .n q { color: var(--text-2); }
+.vd { font: 500 10.5px/1 var(--mono); padding: 4px 7px; border-radius: 999px; border: 1px solid; margin-left: 8px; vertical-align: 1px; }
+.vd.ok { color: var(--green); border-color: rgba(74,222,128,.35); }
+.vd.ch { color: var(--amber); border-color: rgba(251,191,36,.35); }
+.vd.no { color: var(--red); border-color: rgba(248,113,113,.35); }
+.mem .term { position: static; }
+.mem .term-body pre { font-size: 12.5px; }
+@media (max-width: 960px) { .mem { grid-template-columns: 1fr; } }
+
+/* ---------- scenes ---------- */
+.scenes { margin-top: 56px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+.scene figure { margin: 0; }
+.scene img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 14px; border: 1px solid var(--line-2); background: #0d0f12; transition: transform .4s var(--ease), box-shadow .4s; }
+.scene:hover img { transform: translateY(-4px); box-shadow: 0 30px 50px -20px rgba(0,0,0,.8), 0 0 40px -16px rgba(139,92,246,.6); }
+.scene figcaption { margin-top: 12px; font-size: 13.5px; color: var(--text-2); }
+.scene figcaption b { display: block; font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--violet-3); margin-bottom: 6px; }
+.layouts { margin-top: 28px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13.5px; color: var(--text-3); }
+.layouts span { font: 12px var(--mono); color: var(--text-2); border: 1px solid var(--line-2); border-radius: 999px; padding: 5px 11px; }
+@media (max-width: 900px) { .scenes { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 560px) { .scenes { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---------- setup ---------- */
+.setup { margin-top: 56px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+.setup .code { margin: 0; }
+.setup .code pre { font-size: 13px; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line-2); border-radius: var(--r-lg); overflow: hidden; background: var(--bg-1); }
+.facts div { padding: 22px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.facts div:nth-child(2n) { border-right: 0; }
+.facts div:nth-last-child(-n+2) { border-bottom: 0; }
+.facts b { display: block; font-size: 30px; font-weight: 600; letter-spacing: -.04em; }
+.facts span { color: var(--text-2); font-size: 13.5px; }
+.shot { margin-top: 64px; }
+.shot .frame-in img { width: 100%; }
+@media (max-width: 900px) { .setup { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="noise" aria-hidden="true"></div>
+
+<!-- icon sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-yt" viewBox="0 0 24 24"><path fill="currentColor" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></symbol>
+  <symbol id="i-fb" viewBox="0 0 24 24"><path fill="currentColor" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"/></symbol>
+  <symbol id="i-ig" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.1"><rect x="2.2" y="2.2" width="19.6" height="19.6" rx="5.6"/><circle cx="12" cy="12" r="4.6"/></g><circle cx="17.7" cy="6.3" r="1.35" fill="currentColor"/></symbol>
+  <symbol id="i-li" viewBox="0 0 24 24"><path fill="currentColor" d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 0 1-2.063-2.065 2.064 2.064 0 1 1 2.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path fill="currentColor" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></symbol>
+  <symbol id="i-gh" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
+  <symbol id="i-cf" viewBox="0 0 24 24"><path fill="#f6821f" d="M16.5 15.8l.3-1c.3-1.1.2-2-.3-2.7-.5-.6-1.2-1-2.1-1l-8.7-.1c-.1 0-.1 0-.2-.1v-.2l.1-.1 8.8-.1c1-.1 2.2-.9 2.6-2l.5-1.3v-.2C16.9 4.4 14.6 2.5 11.9 2.5c-2.5 0-4.6 1.6-5.4 3.8-.5-.4-1.2-.6-1.9-.5-1.2.1-2.2 1.1-2.3 2.3v.9C.4 9.1-1 10.6-1 12.4c0 .2 0 .3.1.5 0 .1.1.1.1.1h17.1c.1 0 .2-.1.2-.2z" transform="translate(1.5 3)"/><path fill="#fbad41" d="M19.6 9.4h-.3l-.1.1-.4 1.3c-.3 1.1-.2 2 .3 2.7.5.6 1.2 1 2.1 1l1.8.1.2.1v.2l-.1.1-1.9.1c-1 .1-2.2.9-2.6 2l-.1.4c0 .1 0 .1.1.1h6.4l.1-.1c.1-.4.2-.9.2-1.3-.1-2.6-2.1-4.6-4.6-4.6" transform="translate(-2 3)"/></symbol>
+  <symbol id="i-node" viewBox="0 0 24 24"><path fill="#5fa04e" d="M11.998 24c-.321 0-.641-.084-.922-.247l-2.936-1.737c-.438-.245-.224-.332-.08-.383.585-.203.703-.25 1.328-.604.065-.037.151-.023.218.017l2.256 1.339c.082.045.197.045.272 0l8.795-5.076c.082-.047.134-.141.134-.238V6.921c0-.099-.053-.192-.137-.242l-8.791-5.072c-.081-.047-.189-.047-.271 0L3.075 6.68c-.085.049-.139.144-.139.241v10.15c0 .097.054.189.139.235l2.409 1.392c1.307.654 2.108-.116 2.108-.89V7.787c0-.142.114-.253.256-.253h1.115c.139 0 .255.112.255.253v10.021c0 1.745-.95 2.745-2.604 2.745-.508 0-.909 0-2.026-.551L2.28 18.675c-.57-.329-.922-.945-.922-1.604V6.921c0-.659.353-1.275.922-1.603L11.076.236c.557-.315 1.296-.315 1.848 0l8.794 5.082c.57.329.924.944.924 1.603v10.15c0 .659-.354 1.273-.924 1.604l-8.794 5.078c-.28.163-.599.247-.926.247zm2.717-6.993c-3.849 0-4.654-1.766-4.654-3.246 0-.14.114-.253.256-.253h1.136c.127 0 .232.091.252.215.172 1.161.686 1.746 3.01 1.746 1.852 0 2.639-.419 2.639-1.401 0-.566-.224-.985-3.099-1.267-2.404-.238-3.89-.768-3.89-2.689 0-1.771 1.491-2.825 3.991-2.825 2.808 0 4.199.975 4.375 3.068.007.072-.019.141-.065.193-.047.049-.111.077-.178.077h-1.14c-.119 0-.225-.083-.248-.196-.276-1.224-.944-1.616-2.746-1.616-2.023 0-2.259.705-2.259 1.234 0 .641.278.827 3.006 1.19 2.7.356 3.982.861 3.982 2.758 0 1.911-1.594 3.006-4.376 3.006z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></g></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M13 6l6 6-6 6"/></symbol>
+</svg>
+
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-film" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4"/></g></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3l1.9 5.6L19.5 10.5 13.9 12.4 12 18l-1.9-5.6L4.5 10.5l5.6-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18.5h2"/></g></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/></symbol>
+  <symbol id="i-x2" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+</svg>
+
+<header class="nav" id="nav">
+  <div class="wrap nav-in">
+    <a href="/" class="logo"><img src="/assets/favicon.svg" alt="">postlite</a>
+    <nav class="nav-links">
+      <a href="/#features">Features</a>
+      <a href="/#agents">API &amp; MCP</a>
+      <a href="/agents" class="on" aria-current="page">Video agents <span class="nav-new">new</span></a>
+      <a href="/#deploy">Deploy</a>
+      <a href="/#faq">FAQ</a>
+    </nav>
+    <div class="nav-right">
+      <a class="btn btn-ghost btn-sm gh-stars" href="https://github.com/muhammedilyasy/postlite" target="_blank" rel="noopener"><svg><use href="#i-gh"/></svg>GitHub</a>
+      <a class="btn btn-primary btn-sm" href="#setup">Set it up</a>
+    </div>
+  </div>
+</header>
+
+<main>
+<!-- ============ HERO ============ -->
+<section class="hero ag-hero">
+  <div class="bg-grid"></div>
+  <div class="hero-glow"></div>
+  <div class="hero-glow-2"></div>
+  <div class="wrap" style="position:relative">
+    <a class="pill rv" href="#how"><b>NEW</b> Video agents, powered by Claude <svg width="14" height="14"><use href="#i-arrow"/></svg></a>
+    <h1 class="rv d1"><span class="grad">Claude makes the videos.</span><br><span class="grad-v">You tap approve.</span></h1>
+    <p class="lead rv d2">Describe a channel once. A postlite agent plans each short video with Claude, renders it on your own server, schedules it, and sends you a review link. Nothing goes out until you say yes.</p>
+    <div class="hero-cta rv d3">
+      <a class="btn btn-primary" href="#review">Try the review<svg class="arrow"><use href="#i-arrow"/></svg></a>
+      <a class="btn btn-ghost" href="#setup"><svg><use href="#i-node"/></svg>Set it up</a>
+    </div>
+    <div class="hero-meta rv d4"><span><i></i>about 2¢ per video</span><span><i></i>renders on your server</span><span><i></i>no sign-in to review</span></div>
+
+    <div class="ag-stage rv d2">
+      <div class="phone"><div class="phone-in">
+        <video src="/assets/agent-sample.mp4" poster="/assets/agent-sample.jpg" autoplay muted loop playsinline preload="auto" aria-label="A 20-second video planned by Claude and rendered by postlite"></video>
+      </div></div>
+      <div class="ag-card c1"><div class="ic"><svg><use href="#i-spark"/></svg></div><div>Planned by Claude<small>5 scenes · 4 captions · $0.02</small></div></div>
+      <div class="ag-card c2"><div class="ic"><svg><use href="#i-film"/></svg></div><div>Rendered on your server<small>1080×1920 · 19.5 s · 14 s to render</small></div></div>
+      <div class="ag-card c3"><div class="ic" style="background:rgba(251,191,36,.1);color:var(--amber)"><svg><use href="#i-phone"/></svg></div><div>Waiting for your review<small>link sent · expires in 7 days</small></div></div>
+      <div class="ag-card c4"><div class="ic" style="background:rgba(74,222,128,.1);color:var(--green)"><svg><use href="#i-check"/></svg></div><div>Goes out Thu 12:06<small>YouTube · Instagram · Facebook</small></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HOW ============ -->
+<section class="sec" id="how">
+  <div class="wrap">
+    <div class="sec-head center rv">
+      <span class="eyebrow">How it works</span>
+      <h2>From a brief<br><span class="muted">to a published Short.</span></h2>
+      <p class="lead">Each video is a small state machine, like every other post in postlite. It survives restarts, never posts twice, and always stops at your review.</p>
+    </div>
+    <div class="pipe">
+      <span class="pulse" aria-hidden="true"></span>
+      <div class="step rv"><div class="dot"><svg><use href="#i-pen"/></svg></div><h3>Brief</h3><p>What the channel is about, who it's for, how often to post and to which accounts.</p></div>
+      <div class="step rv d1"><div class="dot"><svg><use href="#i-spark"/></svg></div><h3>Plan</h3><p>Claude picks a fresh angle and writes the scenes, timing, colours and a caption for each platform.</p></div>
+      <div class="step rv d2"><div class="dot"><svg><use href="#i-film"/></svg></div><h3>Render</h3><p>Your server turns the plan into a 1080×1920 MP4 with ffmpeg. No video service, no upload.</p></div>
+      <div class="step rv d3"><div class="dot"><svg><use href="#i-phone"/></svg></div><h3>Review</h3><p>You get an alert and a signed link. Approve, ask for changes, or reject from your phone.</p></div>
+      <div class="step rv d4"><div class="dot"><svg><use href="#i-send"/></svg></div><h3>Publish</h3><p>At your next free slot, with the normal retries, crash recovery and alerts.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ REVIEW DEMO ============ -->
+<section class="sec" id="review">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <span class="eyebrow">One-tap review</span>
+      <h2>Approve from anywhere.<br><span class="muted">No app, no sign-in.</span></h2>
+      <p class="lead">Every video arrives as a link you can open on your phone. Try the three buttons below; this is the real review screen.</p>
+    </div>
+
+    <div class="review">
+      <div class="rvp rv">
+        <div class="rvp-in">
+          <div class="rvp-top"><b><img src="/assets/favicon.svg" alt="">postlite</b><span id="rvRev">revision 1</span></div>
+          <div class="rvp-body">
+            <div id="rvMain">
+              <div class="rvp-media">
+                <video src="/assets/agent-sample.mp4" poster="/assets/agent-sample.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Video waiting for review"></video>
+                <div>
+                  <div class="eb">Calm founder tips</div>
+                  <h4 id="rvTitle">The 10-minute rule calm founders use</h4>
+                  <p class="why" id="rvWhy">Decision fatigue fits the brief and hasn't been covered yet. One concrete rule makes a clear 20-second video.</p>
+                </div>
+              </div>
+              <dl>
+                <dt>Goes out</dt><dd>Thu, 12:06</dd>
+                <dt>Length</dt><dd id="rvLen">19.5 s</dd>
+                <dt>Channels</dt><dd>YouTube · Instagram · Facebook</dd>
+              </dl>
+              <div class="rvp-acts" id="rvActs">
+                <button class="yes" type="button" data-a="approve">Approve</button>
+                <div class="row"><button type="button" data-a="changes">Request changes</button><button class="no" type="button" data-a="reject">Reject</button></div>
+              </div>
+              <div class="rvp-note" id="rvNote">
+                <textarea id="rvText" aria-label="What should change?" placeholder="What should change?"></textarea>
+                <div class="sugg"><button type="button">Shorter, under 15 s</button><button type="button">Open with the number</button><button type="button">Less text per scene</button></div>
+                <div class="rvp-acts"><div class="row"><button type="button" data-a="cancel">Cancel</button><button class="yes" type="button" data-a="send">Send to agent</button></div></div>
+              </div>
+            </div>
+            <div class="rvp-state" id="rvDone"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rv d1">
+        <ul class="feat-list">
+          <li><span class="fi"><svg><use href="#i-check"/></svg></span><div><b>Approve</b><p>The post keeps its scheduled time and goes out through the normal scheduler.</p></div></li>
+          <li><span class="fi"><svg><use href="#i-redo"/></svg></span><div><b>Request changes</b><p>Your note goes back to Claude, which keeps what worked, renders a new version and sends a new link. Up to three revisions.</p></div></li>
+          <li><span class="fi"><svg><use href="#i-x2"/></svg></span><div><b>Reject</b><p>The post and the video are removed, and your reason becomes part of the agent's memory.</p></div></li>
+          <li><span class="fi"><svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z M9 12l2 2 4-4"/></svg></span><div><b>Safe to forward, safe from scanners</b><p>Links are signed, tied to one version of one video, and expire after 7 days. Opening a link only shows the video, so email scanners can't approve anything.</p></div></li>
+        </ul>
+        <div class="log" id="rvLog" aria-live="polite"><div><span class="t">12:00:41</span><span class="k">agent</span> planned "The 10-minute rule calm founders use" <span class="g">$0.0228</span></div><div><span class="t">12:00:55</span><span class="k">render</span> 1080×1920 · 19.5 s · 407 KB</div><div><span class="t">12:00:55</span><span class="k">review</span> link sent to your alerts and email</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ EDITOR ============ -->
+<section class="sec">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <span class="eyebrow">Set up once</span>
+      <h2>Write a brief.<br><span class="muted">Pick how hands-off.</span></h2>
+      <p class="lead">An agent is a few fields. Change them here and watch the week fill in.</p>
+    </div>
+
+    <div class="editor rv">
+      <div class="ed-l">
+        <div class="fld"><label for="edName">Name</label><input type="text" id="edName" value="Calm founder tips"></div>
+        <div class="fld"><label for="edBrief">Brief</label><textarea id="edBrief" spellcheck="false">Short, practical habits for early-stage founders who feel overwhelmed. Calm tone, one idea per video, no hustle clichés.</textarea></div>
+        <div class="fld"><span class="lb">Channels</span>
+          <div class="chips" id="edCh">
+            <span class="chip on" data-p="yt"><span class="av" style="color:#ff3355"><svg><use href="#i-yt"/></svg></span>YouTube Shorts</span>
+            <span class="chip on" data-p="ig"><span class="av" style="color:#f472b6"><svg><use href="#i-ig"/></svg></span>Instagram</span>
+            <span class="chip on" data-p="fb"><span class="av" style="color:#3b82f6"><svg><use href="#i-fb"/></svg></span>Facebook Reels</span>
+            <span class="chip" data-p="li"><span class="av" style="color:#0a66c2"><svg><use href="#i-li"/></svg></span>LinkedIn</span>
+            <span class="chip" data-p="x"><span class="av"><svg><use href="#i-x"/></svg></span>X</span>
+          </div>
+        </div>
+        <div class="fld"><label for="edPer">Videos per week <span id="edPerL"></span></label><div class="range"><input type="range" id="edPer" min="1" max="14" value="3"><output id="edPerO">3</output></div></div>
+        <div class="fld"><span class="lb">Review</span>
+          <div class="seg" id="edMode"><button type="button" class="on" data-m="required">Always</button><button type="button" data-m="auto">Auto after</button><button type="button" data-m="none">Never</button></div>
+          <div class="range hours" id="edHours"><input type="range" id="edH" min="1" max="72" value="24" aria-label="Hours before auto-approval"><output id="edHO">24 h</output></div>
+          <div class="warn-none" id="edWarn">Videos go out without anyone looking at them. Use this only where that's acceptable.</div>
+        </div>
+        <div class="fld"><label for="edBud">Monthly budget</label><div class="range"><input type="range" id="edBud" min="1" max="50" value="10"><output id="edBudO">$10</output></div></div>
+      </div>
+      <div class="ed-r">
+        <div class="sum"><h4>What this agent will do</h4><p id="edSum"></p></div>
+        <div class="week" id="edWeek"></div>
+        <div class="costline"><span>This month, about</span><b id="edCost"></b></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ MODES ============ -->
+<section class="sec">
+  <div class="wrap">
+    <div class="sec-head center rv">
+      <span class="eyebrow">Review modes</span>
+      <h2>You decide<br><span class="muted">how much to trust it.</span></h2>
+    </div>
+    <div class="modes">
+      <article class="mode rec rv"><span class="tg">DEFAULT</span><h3>Always review</h3><p>Nothing goes out until a person approves it. Unreviewed videos simply wait.</p><div class="tl"><em>render</em><i></i><em class="v">you approve</em><i></i><em>post</em></div></article>
+      <article class="mode rv d1"><span class="tg">AUTO_AFTER</span><h3>Approve if I'm quiet</h3><p>Approved automatically after 1 to 168 hours, unless someone rejects it or asks for changes first.</p><div class="tl"><em>render</em><i></i><em class="v">24 h window</em><i></i><em>post</em></div></article>
+      <article class="mode rv d2"><span class="tg">NONE</span><h3>Fully autonomous</h3><p>Published at the next slot without review. For channels where that's acceptable, and only there.</p><div class="tl"><em>render</em><i></i><em>15 min</em><i></i><em>post</em></div></article>
+    </div>
+  </div>
+</section>
+
+<!-- ============ MEMORY ============ -->
+<section class="sec">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <span class="eyebrow">It learns</span>
+      <h2>Every verdict<br><span class="grad-v">makes the next one better.</span></h2>
+      <p class="lead">Before planning, the agent reads what happened to its earlier videos: what you approved, what you rejected and why, and how many views each one got. It won't repeat a topic, and it's told never to invent statistics or quotes.</p>
+    </div>
+    <div class="mem">
+      <div class="hist rv">
+        <div class="hist-h"><span>Calm founder tips · history</span><span>views</span></div>
+        <div class="hrow"><b>Say no to one meeting a day <span class="vd ok">approved</span></b><span class="v">12.4k</span></div>
+        <div class="hrow"><b>The two-list inbox <span class="vd ch">changes</span></b><span class="v">8.1k</span><span class="n">Your note: <q>Shorter, open with the number.</q> Revision 2 approved.</span></div>
+        <div class="hrow"><b>Why you should work 80-hour weeks <span class="vd no">rejected</span></b><span class="v">–</span><span class="n">Your note: <q>Hustle culture is the opposite of this channel.</q></span></div>
+        <div class="hrow"><b>A 5-minute Friday review <span class="vd ok">approved</span></b><span class="v">21.7k</span></div>
+      </div>
+      <div class="term rv d1">
+        <div class="term-tabs" role="tablist"><button class="on" type="button">what claude sees</button></div>
+        <div class="term-body"><pre><span class="t-c">## Earlier videos from this agent</span>
+<span class="t-k">-</span> "A 5-minute Friday review"     approved · <span class="t-n">21.7k</span> views
+<span class="t-k">-</span> "Why you should work 80-hour…" <span class="t-y">rejected</span>
+    reviewer: <span class="t-s">"Hustle culture is the opposite</span>
+<span class="t-s">    of this channel."</span>
+<span class="t-k">-</span> "The two-list inbox"           approved after changes
+    reviewer: <span class="t-s">"Shorter, open with the number."</span>
+<span class="t-k">-</span> "Say no to one meeting a day"  approved · <span class="t-n">12.4k</span> views
+
+<span class="t-c">## Rules</span>
+Pick a topic not covered above. Lean toward what
+was approved and watched. Never invent statistics,
+studies or quotes.</pre></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SCENES ============ -->
+<section class="sec">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <span class="eyebrow">What's in a video</span>
+      <h2>Kinetic typography,<br><span class="muted">planned scene by scene.</span></h2>
+      <p class="lead">These are frames from the real video above. Claude chooses the layouts, words, timing and palette; postlite animates them, checks text contrast and adds a progress bar.</p>
+    </div>
+    <div class="scenes">
+      <div class="scene rv"><figure><img src="/assets/scene-1.jpg" alt="Title scene"><figcaption><b>01 · title</b>The hook, revealed word by word.</figcaption></figure></div>
+      <div class="scene rv d1"><figure><img src="/assets/scene-2.jpg" alt="Statement scene"><figcaption><b>02 · statement</b>The problem, in one line.</figcaption></figure></div>
+      <div class="scene rv d2"><figure><img src="/assets/scene-3.jpg" alt="List scene"><figcaption><b>03 · list</b>Steps that slide in one by one.</figcaption></figure></div>
+      <div class="scene rv d3"><figure><img src="/assets/scene-4.jpg" alt="Quote scene"><figcaption><b>04 · quote</b>The line worth remembering.</figcaption></figure></div>
+      <div class="scene rv d4"><figure><img src="/assets/scene-5.jpg" alt="Closing scene"><figcaption><b>05 · cta</b>What to do next.</figcaption></figure></div>
+    </div>
+    <div class="layouts rv">Six layouts: <span>title</span><span>statement</span><span>stat</span><span>list</span><span>quote</span><span>cta</span> · 4 to 9 scenes · 15 to 60 seconds · silent audio track so every platform accepts it</div>
+  </div>
+</section>
+
+<!-- ============ SETUP ============ -->
+<section class="sec" id="setup">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <span class="eyebrow">Setup</span>
+      <h2>Two settings.<br><span class="muted">Then make one now.</span></h2>
+      <p class="lead">Agents run on the Node build. Add a Claude API key and point postlite at an ffmpeg with libass and libx264; the one from <code>apt install ffmpeg</code> works.</p>
+    </div>
+    <div class="setup">
+      <div class="code rv"><button class="cbtn" type="button" aria-label="Copy"><svg><use href="#i-copy"/></svg></button><pre><span class="t-c"># .env</span>
+ANTHROPIC_API_KEY=<span class="t-s">sk-ant-…</span>
+FFMPEG_PATH=<span class="t-s">/usr/bin/ffmpeg</span>
+
+<span class="t-c"># create an agent from the CLI (or the web UI)</span>
+<span class="t-p">$</span> node bin/postlite.js call create_agent '{
+    "name": "Calm founder tips",
+    "brief": "Short, practical habits for…",
+    "account_ids": ["&lt;youtube&gt;", "&lt;instagram&gt;"],
+    "per_week": 3
+  }'
+
+<span class="t-c"># what's waiting for me?</span>
+<span class="t-p">$</span> node bin/postlite.js call list_agent_runs '{"state":"review"}'</pre></div>
+      <div class="facts rv d1">
+        <div><b>~2¢</b><span>of Claude usage per video with Claude Opus 5.5</span></div>
+        <div><b>$10</b><span>default monthly budget per agent, then it pauses</span></div>
+        <div><b>~14 s</b><span>to render a 20-second video on a small VPS</span></div>
+        <div><b>9</b><span>new operations in the REST API, MCP server and CLI</span></div>
+      </div>
+    </div>
+    <div class="stage shot rv">
+      <div class="frame"><div class="frame-in">
+        <div class="chrome"><i></i><i></i><i></i><span class="url"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 0 1 6 0v3z"/></svg>social.example.com/agents</span></div>
+        <img src="/assets/agents-dashboard.png" alt="The Agents page in postlite: videos waiting for review with Approve, Request changes and Reject, and a table of agents with cadence, review mode and spend" loading="lazy" width="1440" height="1296">
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section class="sec" id="faq">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <span class="eyebrow">FAQ</span>
+      <h2>The honest answers.</h2>
+    </div>
+    <div class="faq rv">
+      <div>
+        <details open><summary>Does Claude actually make the video?<span class="pl"></span></summary><p>Claude writes the whole video: the idea, every word on screen, the scene layouts, timing, colours and the captions for each platform. postlite turns that plan into pixels with ffmpeg on your server. No stock footage, no other AI service.</p></details>
+        <details><summary>Is there a voiceover or music?<span class="pl"></span></summary><p>Not yet. Videos are animated text with a silent audio track, which suits tips, facts, lists, quotes and announcements. Voiceover would need a separate text-to-speech provider.</p></details>
+        <details><summary>What does it cost?<span class="pl"></span></summary><p>One Claude request per video, two or three if you ask for changes: usually a few cents. Every run's cost is shown in the app, and each agent stops starting runs when its monthly budget is used up.</p></details>
+      </div>
+      <div>
+        <details><summary>Can it run on Cloudflare Workers?<span class="pl"></span></summary><p>Workers can plan videos but can't render them, because there's no ffmpeg there. Use the Node build for agents. Everything else in postlite works on both.</p></details>
+        <details><summary>Can an API key or MCP client approve videos?<span class="pl"></span></summary><p>Keys in approval mode can't create agents or review their videos. That decision stays with a person, through the app or the review link.</p></details>
+        <details><summary>Who can use a review link?<span class="pl"></span></summary><p>Anyone you forward it to, for that one version of that one video, for up to 7 days. A new revision makes the old link stop working. Treat it like the email it came in.</p></details>
+      </div>
+    </div>
+    <div class="cta rv">
+      <div class="bg-grid"></div>
+      <img class="cta-logo" src="/assets/favicon.svg" alt="">
+      <h2><span class="grad">Your channel, on autopilot.</span><br><span class="grad-v">Your call, every time.</span></h2>
+      <p class="lead">Free, open source and running on your own server.</p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="https://github.com/muhammedilyasy/postlite" target="_blank" rel="noopener"><svg><use href="#i-gh"/></svg>Get postlite on GitHub<svg class="arrow"><use href="#i-arrow"/></svg></a>
+        <a class="btn btn-ghost" href="/">Back to postlite</a>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <a href="/" class="logo"><img src="/assets/favicon.svg" alt="">postlite</a>
+        <p class="muted" style="max-width:300px;font-size:14px;margin:14px 0 0">A small, self-hosted social media scheduler for people and their agents.</p>
+      </div>
+      <div class="foot-cols">
+        <div><h4>Product</h4><a href="/#features">Features</a><a href="/#agents">Agents &amp; MCP</a><a href="/agents">Video agents</a><a href="/#deploy">Deploy</a></div>
+        <div><h4>Docs</h4><a href="https://github.com/muhammedilyasy/postlite/tree/main/docs" target="_blank" rel="noopener">Documentation</a><a href="https://github.com/muhammedilyasy/postlite/blob/main/docs/agent-guide.md" target="_blank" rel="noopener">Agent guide</a></div>
+        <div><h4>Project</h4><a href="https://github.com/muhammedilyasy/postlite" target="_blank" rel="noopener">GitHub</a><a href="https://github.com/muhammedilyasy/postlite/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a></div>
+      </div>
+    </div>
+    <div class="legal">
+      <p>postlite is an independent implementation and is not affiliated with Anthropic, Meta, Google, X or LinkedIn. All trademarks belong to their owners.</p>
+      <span class="mono">v0.1.0 · MIT</span>
+    </div>
+  </div>
+</footer>
+<div class="toast" id="toast"><svg><use href="#i-check"/></svg><span>Copied to clipboard</span></div>
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const nav = $('#nav');
+  const onScroll = () => nav.classList.toggle('scrolled', scrollY > 10);
+  addEventListener('scroll', onScroll, { passive: true }); onScroll();
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .12, rootMargin: '0px 0px -40px 0px' });
+  $$('.rv').forEach(el => io.observe(el));
+  const toast = $('#toast'); let tt;
+  const copied = (txt) => { navigator.clipboard?.writeText(txt); toast.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => toast.classList.remove('show'), 1600); };
+  $$('.code .cbtn').forEach(b => b.addEventListener('click', () => copied(b.nextElementSibling.textContent.replace(/^\$ /gm, ''))));
+
+  // ---------- review demo ----------
+  const main = $('#rvMain'), done = $('#rvDone'), acts = $('#rvActs'), note = $('#rvNote'), text = $('#rvText'), log = $('#rvLog');
+  let rev = 1;
+  let clock = 12 * 3600 + 60 + 10;
+  const now = () => { clock += 2 + Math.floor(Math.random() * 4); const h = Math.floor(clock / 3600), m = Math.floor(clock / 60) % 60, s = clock % 60; return [h, m, s].map(v => String(v).padStart(2, '0')).join(':'); };
+  const say = (html) => { const el = document.createElement('div'); el.innerHTML = `<span class="t">${now()}</span>${html}`; log.appendChild(el); while (log.children.length > 6) log.firstChild.remove(); };
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const finish = (html) => { main.style.display = 'none'; done.innerHTML = html + '<button class="back" type="button">Reset the demo</button>'; done.classList.add('on'); done.querySelector('.back').addEventListener('click', reset); };
+  const reset = () => { rev = 1; $('#rvRev').textContent = 'revision 1'; $('#rvTitle').textContent = 'The 10-minute rule calm founders use'; $('#rvLen').textContent = '19.5 s'; $('#rvWhy').textContent = 'Decision fatigue fits the brief and hasn\'t been covered yet. One concrete rule makes a clear 20-second video.'; done.classList.remove('on'); main.style.display = ''; note.classList.remove('on'); acts.style.display = ''; text.value = ''; };
+  main.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.closest('.sugg')) { text.value = (text.value ? text.value.replace(/\.?\s*$/, '. ') : '') + b.textContent; text.focus(); return; }
+    const a = b.dataset.a;
+    if (a === 'approve') {
+      say(`<span class="k">review</span> approved by you · <span class="g">scheduled Thu 12:06</span>`);
+      finish(`<div class="big" style="background:rgba(74,222,128,.12);color:var(--green)"><svg><use href="#i-check"/></svg></div><h5>Approved</h5><p>Goes out Thu at 12:06 on YouTube, Instagram and Facebook.</p>`);
+    } else if (a === 'reject') {
+      say(`<span class="k">review</span> <span class="r">rejected</span> · post and video removed · note saved to memory`);
+      finish(`<div class="big" style="background:rgba(248,113,113,.12);color:var(--red)"><svg><use href="#i-x2"/></svg></div><h5>Rejected</h5><p>The post and video are gone. The agent will remember why.</p>`);
+    } else if (a === 'changes') { acts.style.display = 'none'; note.classList.add('on'); text.focus(); }
+    else if (a === 'cancel') { note.classList.remove('on'); acts.style.display = ''; }
+    else if (a === 'send') {
+      const n = text.value.trim() || 'Shorter, open with the number';
+      if (rev >= 3) { say(`<span class="k">review</span> revision limit reached (3)`); finish(`<div class="big" style="background:var(--violet-bg);color:var(--violet-2)"><svg><use href="#i-redo"/></svg></div><h5>That's three revisions</h5><p>Approve or reject this one, or let the agent start fresh next time.</p>`); return; }
+      say(`<span class="k">review</span> changes requested: "${esc(n.slice(0, 60))}"`);
+      main.style.display = 'none';
+      done.innerHTML = `<div class="big" style="background:var(--violet-bg);color:var(--violet-2)"><svg><use href="#i-spark"/></svg></div><h5>Making revision ${rev + 1}</h5><p id="rvStep">Claude is replanning with your note…</p><div class="prog"><i id="rvProg"></i></div>`;
+      done.classList.add('on');
+      const prog = $('#rvProg'), step = $('#rvStep'), T = reduce ? 300 : 2600;
+      prog.style.transition = `width ${T}ms linear`; requestAnimationFrame(() => requestAnimationFrame(() => prog.style.width = '100%'));
+      setTimeout(() => { step.textContent = 'Rendering on your server…'; say(`<span class="k">agent</span> revision ${rev + 1} planned <span class="g">$0.0194</span>`); }, T * .5);
+      setTimeout(() => {
+        rev++;
+        say(`<span class="k">render</span> revision ${rev} ready · new link sent · old link expired`);
+        $('#rvRev').innerHTML = `<span class="rev-tag">revision ${rev}</span>`;
+        $('#rvTitle').textContent = rev === 2 ? '10 minutes. Then decide.' : 'Decide in 10 minutes';
+        $('#rvLen').textContent = rev === 2 ? '14.0 s' : '12.5 s';
+        $('#rvWhy').textContent = `Reworked from your note: "${n.slice(0, 80)}". Kept the list and the quote that worked.`;
+        done.classList.remove('on'); main.style.display = ''; note.classList.remove('on'); acts.style.display = ''; text.value = '';
+      }, T + 150);
+    }
+  });
+
+  // ---------- editor ----------
+  const per = $('#edPer'), bud = $('#edBud'), hrs = $('#edH');
+  let mode = 'required';
+  const names = { yt: 'YouTube', ig: 'Instagram', fb: 'Facebook', li: 'LinkedIn', x: 'X' };
+  const list = a => a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a.at(-1);
+  const days = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+  $('#edWeek').innerHTML = days.map(d => `<div>${d}<span></span><span></span></div>`).join('');
+  const draw = () => {
+    const n = +per.value, b = +bud.value, h = +hrs.value;
+    $('#edPerO').textContent = n; $('#edBudO').textContent = '$' + b; $('#edHO').textContent = h + ' h';
+    const ch = $$('#edCh .chip.on').map(c => names[c.dataset.p]);
+    const name = $('#edName').value.trim() || 'This agent';
+    const review = mode === 'required' ? 'You review <b>every video</b> before it goes out.' : mode === 'auto' ? `If nobody reviews a video within <b>${h} hours</b>, it's approved automatically.` : 'Videos go out <b>without review</b>.';
+    $('#edSum').innerHTML = ch.length ? `<b>${esc(name)}</b> makes <b>${n} video${n > 1 ? 's' : ''} a week</b> for ${list(ch)}. ${review} It stops at <b>$${b} a month</b>.` : 'Pick at least one channel.';
+    // spread n videos over the week, at most 2 a day
+    const counts = Array(7).fill(0);
+    for (let i = 0; i < n; i++) counts[Math.floor((i % 7) * 7 / Math.min(n, 7))]++;
+    $$('#edWeek > div').forEach((c, i) => c.querySelectorAll('span').forEach((sp, k) => sp.classList.toggle('on', counts[i] > k)));
+    const month = Math.min(b, n * 4.3 * 0.025);
+    $('#edCost').textContent = ch.length ? `$${month.toFixed(2)} of $${b}` : '–';
+    $('#edHours').classList.toggle('on', mode === 'auto');
+    $('#edWarn').classList.toggle('on', mode === 'none');
+  };
+  [per, bud, hrs, $('#edName')].forEach(el => el.addEventListener('input', draw));
+  $$('#edCh .chip').forEach(c => c.addEventListener('click', () => { c.classList.toggle('on'); draw(); }));
+  $$('#edMode button').forEach(b => b.addEventListener('click', () => { mode = b.dataset.m; $$('#edMode button').forEach(x => x.classList.toggle('on', x === b)); draw(); }));
+  draw();
+})();
+</script>
+</body>
+</html>

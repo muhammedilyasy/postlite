@@ -4,7 +4,7 @@ import { h, mount, api, state, toast, icon, relTime } from './core.js';
 import { dropdown, closeMenus, section } from './ui.js';
 
 let unread = 0;
-const KIND_ICON = { post_failed: 'x-circle', post_published: 'check-circle', account_reconnect: 'alert', digest: 'posts', test: 'mail' };
+const KIND_ICON = { post_failed: 'x-circle', post_published: 'check-circle', account_reconnect: 'alert', agent_review: 'play', digest: 'posts', test: 'mail' };
 
 function paintBadge() {
   const b = document.getElementById('bell-count');
@@ -53,6 +53,7 @@ async function openBell(btn) {
 const ROWS = [
   ['post_failed', 'Failed posts', 'When a post could not be published to a channel.'],
   ['account_reconnect', 'Account needs reconnecting', 'When a channel’s access expired or was revoked.'],
+  ['agent_review', 'Agent video ready for review', 'When one of your agents made a video, with a one-tap review link.'],
   ['post_published', 'Published posts', 'Every time a post goes live.'],
 ];
 

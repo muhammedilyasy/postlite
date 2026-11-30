@@ -8,6 +8,7 @@ import { createCore } from '../core.js';
 import { openDb } from './db.js';
 import { createFsStorage } from './storage.js';
 import { ffprobe, makePoster, makeThumb } from './ffmpeg.js';
+import { renderVideo } from './render.js';
 import { ROOT } from './config.js';
 import { hashPasswordPbkdf2, verifyPasswordPbkdf2 } from '../crypto.js';
 import { smtpSend } from './smtp.js';
@@ -43,7 +44,7 @@ export async function verifyPassword(password, stored) {
 export const nodeRuntime = {
   platform: 'node',
   version: VERSION,
-  hooks: { ffprobe, makePoster, makeThumb },
+  hooks: { ffprobe, makePoster, makeThumb, renderVideo },
   passwords: { hash: async (pw) => hashPassword(pw), verify: verifyPassword, hashPortable: hashPasswordPbkdf2 },
   async resolveHost(host) {
     if (net.isIP(host)) return [host];

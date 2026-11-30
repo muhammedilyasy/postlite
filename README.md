@@ -23,6 +23,7 @@ The screenshots come from a local demo instance with made-up accounts.
 - **Tags**, **repeating posts** (daily, every few days, weekly, every two weeks, monthly) and posting slots for "next free slot" scheduling.
 - **Media library** with resumable uploads. Originals can be deleted automatically after publishing (after a short safety window, after 7 or 30 days, or never); thumbnails and published links stay.
 - **Approvals**: posts created by API keys in approval mode wait for a person to approve them.
+- **Video agents**: describe a channel once and an agent plans short vertical videos with Claude, renders them on your server, schedules them at your next free slot and sends you a one-tap review link (approve, ask for changes, or reject, from your phone, without signing in). It learns from your notes and from how earlier videos did. [docs/agents.md](docs/agents.md)
 - **Analytics**: followers, views, reach and engagement per account and per post, top posts and CSV export. YouTube falls back to the Data API when the Analytics API is off. Missing permissions show as "not available" with the fix, not as errors.
 - **Alerts**: a notification bell plus optional email (SMTP or Resend) for failed posts, accounts that need reconnecting, published posts and a daily digest. Each person picks what they receive.
 - **Workspaces**: with Cloudflare Access sign-in, every allowed email gets its own isolated workspace (accounts, posts, media, analytics, keys, webhooks, audit log and platform app credentials). Password mode has one owner workspace.
@@ -89,6 +90,10 @@ Agents can do everything the web UI does.
 - **Docs for agents**: [docs/agent-guide.md](docs/agent-guide.md) (served at `/AGENTS.md`) and `/llms.txt`. Configs for Claude Desktop, Claude Code, Cursor and Hermes are in [examples/agents/](examples/agents/).
 
 Create keys in **Settings → API keys** or with `node bin/postlite.js keys create --name "Claude"`. New keys start in approval mode, so their posts wait for you. Approval-mode keys can't approve posts, raise their own permissions or change app credentials.
+
+## Video agents
+
+Set `ANTHROPIC_API_KEY` and point `FFMPEG_PATH` at an ffmpeg with libass and libx264 (most packages have both), then open **Agents** and describe the channel. Each video is 15–45 seconds of animated text planned by Claude (usually a few cents per video, with a monthly budget per agent). By default nothing is published until you approve it. On Cloudflare, add `/review/*` to the Access bypass paths; Workers can plan but not render, so use the Node build for agents. Details: [docs/agents.md](docs/agents.md).
 
 ## Configuration
 

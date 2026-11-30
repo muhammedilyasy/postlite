@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp, makeMp4 } from './helpers.js';
-import { normalizePlan, buildAss, contrast, wrap } from '../src/video.js';
+import { normalizePlan, buildAss, contrast, wrap, readSeconds } from '../src/video.js';
 import { costUsd } from '../src/claude.js';
 
 let app, admin, approver, keyB, ig, yt, wsB;
@@ -56,6 +56,34 @@ test('plans are clamped and repaired; the ASS script escapes viewer text', () =>
   assert.throws(() => normalizePlan({ scenes: [] }), /no usable scenes/);
   assert.deepEqual(wrap('one two three four five six seven', 100, 900), ['one two three', 'four five six', 'seven']);
   assert.ok(Math.abs(costUsd('claude-opus-5-5', { input_tokens: 1200, output_tokens: 900 }) - 0.0228) < 1e-9);
+});
+
+test('plans follow the director rules: reading time, CTA hold, one real keyword, intensity', () => {
+  const p = normalizePlan({
+    title: 'T', intensity: 9, palette: { background: '#101014', surface: '#18181c', text: '#f5f5f7', accent: '#8b5cf6' },
+    scenes: [
+      { layout: 'title', heading: 'Most teams lose five hours every single week', keyword: 'hours', body: '', items: [], seconds: 2 },
+      { layout: 'statement', heading: 'Automation gives them back', keyword: 'not-in-heading', body: '', items: [], seconds: 3 },
+      { layout: 'stat', heading: '73%', keyword: '73%', body: 'of them never notice', items: [], seconds: 3 },
+      { layout: 'cta', heading: 'Follow for more', keyword: 'Follow', body: '', items: [], seconds: 1 },
+    ],
+    captions: {},
+  });
+  assert.equal(p.intensity, 5, 'intensity clamped to 1..5');
+  assert.ok(p.scenes[0].seconds >= readSeconds(p.scenes[0]), 'scene stretched to its reading time');
+  assert.equal(p.scenes[0].keyword, 'hours');
+  assert.equal(p.scenes[1].keyword, '', 'keyword must be a word of the heading');
+  assert.equal(p.scenes[2].keyword, '', 'stat scenes have no keyword');
+  assert.ok(p.scenes[3].seconds >= 2.5, 'CTA stays at least 2.5 s');
+  assert.equal(normalizePlan({ scenes: [{ layout: 'title', heading: 'Hi there', seconds: 3 }] }).intensity, 3, 'default intensity');
+
+  const hot = buildAss({ ...p, scenes: p.scenes.map((s) => (s.layout === 'title' ? { ...s, layout: 'statement' } : s)) });
+  assert.match(hot, /\\1c&H00F65C8B\\fscx148\\fscy148\\t\(0,300,\\fscx124\\fscy124\)\}hours/, 'keyword in accent with a punch-in at intensity 5');
+  assert.match(hot, /\\move\(540,\d+,540,\d+,0,180\)/, 'fast entrances at intensity 5');
+  const calm = buildAss({ ...p, intensity: 1, scenes: p.scenes.map((s) => (s.layout === 'title' ? { ...s, layout: 'statement' } : s)) });
+  assert.ok(!/fscx148/.test(calm), 'no punch at intensity 1');
+  assert.match(calm, /\\1c&H00F65C8B\}hours/, 'keyword still in accent at intensity 1');
+  assert.match(calm, /,0,520\)/, 'slow entrances at intensity 1');
 });
 
 test('create_agent validates input and refuses approval-mode keys', async () => {

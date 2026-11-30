@@ -2,7 +2,7 @@
 
 An agent turns a short brief into a steady flow of short vertical videos. You describe the channel once (what it is about, who it is for, how often to post, which accounts), and the agent:
 
-1. **Plans** each video with Claude: the angle, 4–9 scenes, timing, a colour palette, and a caption for every platform. It reads what happened to its earlier videos (approved, rejected with your note, views so far) so it does not repeat itself and learns what you like.
+1. **Plans** each video with Claude (Claude Opus 5.5 by default): the angle, 4–9 scenes, timing, a colour palette, one keyword per scene, an editing intensity, and a caption for every platform. It reads what happened to its earlier videos (approved, rejected with your note, views so far) so it does not repeat itself and learns what you like.
 2. **Renders** the plan into a 1080×1920 MP4 on your server (15–45 seconds of animated text: titles, numbers, lists, quotes, a closing line, with a progress bar). The file goes to the media library like any upload.
 3. **Schedules** a post at your next free posting slot, waiting for review.
 4. **Asks you.** You get an alert, and an email if email is set up, with a one-tap review link. Open it on your phone, watch the video and either approve it, ask for changes, or reject it. You don't need to sign in.
@@ -62,4 +62,16 @@ node bin/postlite.js call review_agent_run '{"run_id":"<id>","action":"changes",
 
 ## What the videos are, and are not
 
-The videos are kinetic typography: text, shapes and colour, with a silent audio track. That suits tips, facts, lists, quotes and announcements, and it is what Claude can make on its own, end to end, without stock footage or voices. Claude is told never to invent statistics or quotes. Still review what goes out under your name, especially with `auto_after` or `none`.
+The videos are kinetic typography: text, shapes and colour, with a silent audio track. That suits tips, facts, lists, quotes and announcements, and it is what Claude can make on its own, end to end, without stock footage or voices. Claude is told never to invent statistics or quotes.
+
+### How Claude directs them
+
+The planning rules come from the [motion-video-director](../skills/motion-video-director/SKILL.md) skill, trimmed to what the renderer can do:
+
+- **Structure:** hook in the first scene (under 3 seconds, no logo or "in this video"), then problem, solution, proof, and one clear call to action held for at least 2.5 seconds.
+- **Intensity 1–5,** picked from the kind of video: 1 restrained (corporate, finance, health), 2 clarity-first (SaaS), 3 medium (educational), 4 high (social ads), 5 hyper (hooks, showcases). It sets entrance speed (520 ms at 1 down to 180 ms at 5), travel, and how loud the keyword is.
+- **Keyword per scene:** one word of the heading, shown in the accent colour; larger from intensity 3, with a punch-in from 4. Filler words stay quiet.
+- **Reading time:** each scene stays on screen at least 0.3 seconds per word plus 0.5 seconds. Scenes planned shorter than that are stretched before rendering.
+- **Colour:** 60-30-10 (background, second background, accent), and text contrast of at least 4.5:1 is enforced.
+
+The skill's approval gates (plan, preview, final) are the review step. The parts of the skill about voiceover, footage, stock assets and MCPs don't apply, because these videos have none of those. Still review what goes out under your name, especially with `auto_after` or `none`.

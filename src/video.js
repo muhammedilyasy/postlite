@@ -2,7 +2,9 @@
 // renderer (src/node/render.js) burns onto a solid background with ffmpeg + libass. Portable, no I/O.
 //
 // A plan is a short vertical video (1080x1920) made of scenes. Each scene has a layout that decides how
-// its text is placed and animated; Claude picks the layouts, the words, the timing and the colours.
+// its text is placed and animated; Claude picks the layouts, the words, the timing and the colours, one
+// keyword per scene and an intensity (1 restrained … 5 hyper) that sets animation speed and emphasis.
+// Timing and intensity rules come from the motion-video-director skill (skills/motion-video-director).
 
 export const W = 1080;
 export const H = 1920;
@@ -13,9 +15,10 @@ const s = (description) => ({ type: 'string', description });
 export const PLAN_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['title', 'hook', 'palette', 'scenes', 'captions', 'rationale'],
+  required: ['title', 'hook', 'intensity', 'palette', 'scenes', 'captions', 'rationale'],
   properties: {
     title: s('Working title, 3–9 words. Also used as the YouTube title.'),
+    intensity: { type: 'integer', enum: [1, 2, 3, 4, 5], description: 'Editing intensity from the video type: 1 restrained (corporate, finance, health), 2 clarity-first (SaaS, product), 3 medium (educational), 4 high (social ads), 5 hyper (showcase, hooks).' },
     hook: s('The promise of the first 2 seconds, in one sentence.'),
     palette: {
       type: 'object', additionalProperties: false, required: ['background', 'surface', 'text', 'accent'],
@@ -25,13 +28,14 @@ export const PLAN_SCHEMA = {
       type: 'array',
       description: '4 to 9 scenes, 2 to 8 seconds each, 15 to 45 seconds in total.',
       items: {
-        type: 'object', additionalProperties: false, required: ['layout', 'heading', 'body', 'items', 'seconds'],
+        type: 'object', additionalProperties: false, required: ['layout', 'heading', 'keyword', 'body', 'items', 'seconds'],
         properties: {
           layout: { type: 'string', enum: LAYOUTS, description: 'title: big opening line. statement: one idea. stat: a number in heading, what it means in body. list: up to 3 short items revealed one by one. quote: a line in heading, who said it in body. cta: closing line.' },
           heading: s('Main text, at most 60 characters (stat: just the number, e.g. "73%").'),
+          keyword: s('One word copied exactly from the heading that carries the idea; shown in the accent colour. Empty string for none (and for stat scenes).'),
           body: s('Supporting text, at most 110 characters. Empty string if none.'),
           items: { type: 'array', items: { type: 'string' }, description: 'list layout only: up to 3 items of at most 40 characters. Empty array otherwise.' },
-          seconds: { type: 'number', description: 'How long the scene stays on screen, 2 to 8.' },
+          seconds: { type: 'number', description: 'How long the scene stays on screen, 2 to 8. At least 0.3 s per word on screen plus 0.5 s; the CTA at least 2.5 s.' },
         },
       },
     },
@@ -56,6 +60,10 @@ const HEX = /^#?([0-9a-f]{6})$/i;
 const hex = (v, d) => { const m = HEX.exec(String(v || '').trim()); return m ? `#${m[1].toLowerCase()}` : d; };
 const clip = (v, n) => { const t = String(v ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t; };
 const lum = (h) => { const n = parseInt(h.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+const words = (t) => String(t || '').split(/\s+/).filter(Boolean).length;
+const bare = (w) => String(w || '').toLowerCase().replace(/[^\p{L}\p{N}%$€£]+/gu, '');
+/** Seconds a viewer needs to read a scene: 0.3 s per word + 0.5 s (motion-video-director §3). */
+export const readSeconds = (sc) => 0.3 * (words(sc.heading) + words(sc.body) + sc.items.reduce((n, i) => n + words(i), 0)) + 0.5;
 export const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
 /** Clamp and repair whatever came back so the renderer can rely on it. Throws when nothing usable is left. */
@@ -67,20 +75,23 @@ export function normalizePlan(p) {
   let text = hex(pal.text, '#f5f5f7');
   if (Math.min(contrast(text, background), contrast(text, surface)) < 4.5) text = lum(background) > 0.4 ? '#111111' : '#f5f5f7';
   const accent = hex(pal.accent, '#8b5cf6');
-  let scenes = (Array.isArray(p.scenes) ? p.scenes : []).filter((x) => x && LAYOUTS.includes(x.layout) && String(x.heading || '').trim()).slice(0, 9).map((x) => ({
-    layout: x.layout,
-    heading: clip(x.heading, x.layout === 'stat' ? 12 : 60),
-    body: clip(x.body, 110),
-    items: x.layout === 'list' ? (Array.isArray(x.items) ? x.items : []).map((i) => clip(i, 40)).filter(Boolean).slice(0, 3) : [],
-    seconds: Math.min(8, Math.max(2, Number(x.seconds) || 4)),
-  }));
+  const intensity = Math.min(5, Math.max(1, Math.round(Number(p.intensity)) || 3));
+  let scenes = (Array.isArray(p.scenes) ? p.scenes : []).filter((x) => x && LAYOUTS.includes(x.layout) && String(x.heading || '').trim()).slice(0, 9).map((x) => {
+    const heading = clip(x.heading, x.layout === 'stat' ? 12 : 60);
+    // The keyword must be one word of the heading, or the renderer has nothing to highlight.
+    const kw = bare(String(x.keyword || '').split(/\s+/)[0]);
+    const keyword = x.layout !== 'stat' && kw && heading.split(/\s+/).some((w) => bare(w) === kw) ? kw : '';
+    const sc = { layout: x.layout, heading, keyword, body: clip(x.body, 110), items: x.layout === 'list' ? (Array.isArray(x.items) ? x.items : []).map((i) => clip(i, 40)).filter(Boolean).slice(0, 3) : [] };
+    const min = Math.max(readSeconds(sc), x.layout === 'cta' ? 2.5 : 2);
+    return { ...sc, seconds: Math.round(Math.min(8, Math.max(min, Number(x.seconds) || 4)) * 10) / 10 };
+  });
   if (!scenes.length) throw new Error('The plan has no usable scenes.');
   let total = scenes.reduce((n, x) => n + x.seconds, 0);
   if (total > MAX_SECONDS) { const k = MAX_SECONDS / total; scenes = scenes.map((x) => ({ ...x, seconds: Math.max(2, Math.floor(x.seconds * k * 10) / 10) })); total = scenes.reduce((n, x) => n + x.seconds, 0); }
   const c = p.captions || {};
   const title = clip(p.title, 90) || clip(scenes[0].heading, 90);
   return {
-    title, hook: clip(p.hook, 200), palette: { background, surface, text, accent }, scenes, seconds: Math.round(total * 10) / 10,
+    title, hook: clip(p.hook, 200), intensity, palette: { background, surface, text, accent }, scenes, seconds: Math.round(total * 10) / 10,
     captions: {
       youtube_title: clip(String(c.youtube_title || title).replace(/[<>]/g, ''), 90),
       youtube_description: String(c.youtube_description || '').slice(0, 4500),
@@ -146,6 +157,18 @@ export function buildAss(plan, { font = 'DejaVu Sans' } = {}) {
   const ev = [];
   const dlg = (layer, a, b, st, text) => ev.push(`Dialogue: ${layer},${ts(a)},${ts(b)},${st},,0,0,0,,${text}`);
   const total = plan.scenes.reduce((n, x) => n + x.seconds, 0);
+  // Intensity sets the motion language: entrance length, travel and fade (skill §4/§7: 200–500 ms
+  // entrances, exits faster than entrances), and how loud the keyword is.
+  const lvl = Math.min(5, Math.max(1, plan.intensity || 3));
+  const MOVE = [520, 420, 320, 240, 180][lvl - 1], FADE = [400, 320, 260, 180, 120][lvl - 1], TRAVEL = [40, 50, 70, 90, 110][lvl - 1];
+  const kwScale = [100, 100, 108, 116, 124][lvl - 1];
+  const discAlpha = ['&HE6&', '&HDC&', '&HC8&', '&HB4&', '&HA0&'][lvl - 1];
+  // Heading lines with the scene's keyword in the accent colour. From intensity 3 it is larger; from 4 it
+  // lands with a punch-in (starts bigger, settles) as the heading arrives.
+  const kwTags = kwScale === 100 ? '' : lvl >= 4 ? `\\fscx${kwScale + 24}\\fscy${kwScale + 24}\\t(0,${MOVE + 120},\\fscx${kwScale}\\fscy${kwScale})` : `\\fscx${kwScale}\\fscy${kwScale}`;
+  const hl = (lines, kw) => lines.map((line) => line.split(' ').map((w) => (kw && bare(w) === kw
+    ? `{\\1c${assColor(P.accent)}${kwTags}}${assText(w)}{\\1c${assColor(P.text)}\\fscx100\\fscy100}`
+    : assText(w))).join(' ')).join('\\N');
   let t = 0;
   plan.scenes.forEach((sc, i) => {
     const a = t, b = t + sc.seconds;
@@ -155,17 +178,17 @@ export function buildAss(plan, { font = 'DejaVu Sans' } = {}) {
     // libass are expensive per frame. A large accent disc sits behind the text, alternating sides.
     const side = i % 2 ? 1 : -1;
     const cx = W / 2 + side * 420, cy = i % 3 === 0 ? 420 : 1520;
-    dlg(1, a, b, 'Shape', `{\\an7\\bord0\\shad0\\1c${assColor(P.accent)}\\1a&HC8&\\pos(${cx - 300},${cy - 300})\\fad(400,0)\\p1}m 300 0 b 466 0 600 134 600 300 b 600 466 466 600 300 600 b 134 600 0 466 0 300 b 0 134 134 0 300 0{\\p0}`);
+    dlg(1, a, b, 'Shape', `{\\an7\\bord0\\shad0\\1c${assColor(P.accent)}\\1a${discAlpha}\\pos(${cx - 300},${cy - 300})\\fad(400,0)\\p1}m 300 0 b 466 0 600 134 600 300 b 600 466 466 600 300 600 b 134 600 0 466 0 300 b 0 134 134 0 300 0{\\p0}`);
     // Scene counter, top left.
     dlg(3, a, b, 'Small', `{\\an7\\pos(90,140)\\fad(200,0)}${String(i + 1).padStart(2, '0')} / ${String(plan.scenes.length).padStart(2, '0')}`);
     const fadeOut = last ? 400 : 120;
-    const inMove = (x, y, dy = 70) => `\\move(${x},${y + dy},${x},${y},0,320)\\fad(260,${fadeOut})`;
+    const inMove = (x, y, dy = TRAVEL) => `\\move(${x},${y + dy},${x},${y},0,${MOVE})\\fad(${FADE},${fadeOut})`;
     if (sc.layout === 'stat') {
       dlg(4, a, b, 'Huge', `{\\an5${inMove(W / 2, 820, 0)}\\fscx70\\fscy70\\t(0,360,\\fscx100\\fscy100)}${assText(sc.heading)}`);
       if (sc.body) dlg(4, a + 0.35, b, 'Body', `{\\an8${inMove(W / 2, 1060)}}${join(wrap(sc.body, 54))}`);
     } else if (sc.layout === 'list') {
       const lines = wrap(sc.heading, 84);
-      dlg(4, a, b, 'Head', `{\\an1\\fs84${inMove(90, 560 + (lines.length - 1) * 10)}}${join(lines)}`);
+      dlg(4, a, b, 'Head', `{\\an1\\fs84${inMove(90, 560 + (lines.length - 1) * 10)}}${hl(lines, sc.keyword)}`);
       const step = Math.min(1.1, Math.max(0.5, (sc.seconds - 1) / Math.max(1, sc.items.length + 1)));
       sc.items.forEach((it, k) => {
         const y = 760 + k * 230;
@@ -175,7 +198,7 @@ export function buildAss(plan, { font = 'DejaVu Sans' } = {}) {
       });
     } else if (sc.layout === 'quote') {
       dlg(4, a, b, 'Huge', `{\\an7\\pos(70,330)\\fad(300,${fadeOut})\\1a&H40&}“`);
-      dlg(4, a + 0.1, b, 'Head', `{\\an4\\fs88${inMove(90, 900)}}${join(wrap(sc.heading, 88))}`);
+      dlg(4, a + 0.1, b, 'Head', `{\\an4\\fs88${inMove(90, 900)}}${hl(wrap(sc.heading, 88), sc.keyword)}`);
       if (sc.body) dlg(4, a + 0.5, b, 'Small', `{\\an4\\fs46${inMove(90, 1300, 40)}}— ${assText(sc.body)}`);
     } else {
       // title / statement / cta: big centred heading, body below. The heading builds word by word on title.
@@ -189,7 +212,7 @@ export function buildAss(plan, { font = 'DejaVu Sans' } = {}) {
         const k = words.map((w) => (w === '\n' ? '\\N' : `{\\kf${per}}${assText(w)} `)).join('');
         dlg(4, a, b, 'Head', `{\\an5\\fs${size}${inMove(W / 2, y)}\\1c${assColor(P.accent)}\\2c${assColor(P.text)}}${k.trim()}`);
       } else {
-        dlg(4, a, b, 'Head', `{\\an5\\fs${size}${inMove(W / 2, y)}}${join(lines)}`);
+        dlg(4, a, b, 'Head', `{\\an5\\fs${size}${inMove(W / 2, y)}}${hl(lines, sc.keyword)}`);
       }
       if (sc.body) dlg(4, a + 0.4, b, 'Body', `{\\an8${inMove(W / 2, y + lines.length * size * 0.62 + 70)}}${join(wrap(sc.body, 54))}`);
       if (sc.layout === 'cta') dlg(4, a + 0.6, b, 'Shape', `{\\an7\\bord0\\shad0\\1c${assColor(P.accent)}\\move(${W / 2 - 60},${y + lines.length * size * 0.62 + 30},${W / 2 - 60},${y + lines.length * size * 0.62 + 10},0,300)\\fad(200,${fadeOut})\\p1}${rect(0, 0, 120, 10)}{\\p0}`);

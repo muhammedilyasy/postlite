@@ -15,6 +15,7 @@ The credentials are encrypted in postlite's database. You don't need to edit `.e
 | YouTube | Google Cloud project + OAuth client (Web application) | [youtube.md](youtube.md) |
 | X | X developer app (OAuth 2.0, Web App) with pay-per-use credits | [x.md](x.md) |
 | LinkedIn profiles and Company Pages | LinkedIn app with Share on LinkedIn + OpenID Connect; Pages need the Community Management API | [linkedin.md](linkedin.md) |
+| TikTok | TikTok app with Login Kit + Content Posting API (Direct Post); private-only until TikTok audits it | [tiktok.md](tiktok.md) |
 
 **Sign-in:** to protect the web UI with Cloudflare Zero Trust Access (email one-time PIN) instead of the admin
 password, follow [cloudflare-access.md](cloudflare-access.md).
@@ -66,6 +67,7 @@ without a Page.
 | Meta | Gets an app access token (`grant_type=client_credentials`) and reads `GET /app`. This proves the App ID and App Secret match. |
 | Instagram Login | Exchanges a dummy code at `api.instagram.com/oauth/access_token`. An error about the code means the app ID and secret were accepted. |
 | Google | Exchanges a dummy code at `oauth2.googleapis.com/token`. `invalid_grant` means the client ID and secret are valid; `invalid_client` means they are wrong. |
+| TikTok | Asks `open.tiktokapis.com/v2/oauth/token/` for a client token (`grant_type=client_credentials`). A token means the client key and secret match. |
 
 Test can't verify redirect URIs, permissions, enabled APIs or test users. The first **Connect** checks those.
 

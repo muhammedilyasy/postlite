@@ -9,6 +9,7 @@ import { instagram, instagramStandalone } from './instagram.js';
 import { youtube } from './youtube.js';
 import { x } from './x.js';
 import { linkedin, linkedinPage } from './linkedin.js';
+import { tiktok } from './tiktok.js';
 
 export const providers = {
   youtube,
@@ -18,6 +19,7 @@ export const providers = {
   x,
   linkedin,
   'linkedin-page': linkedinPage,
+  tiktok,
 };
 
 export function getProvider(id) {

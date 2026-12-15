@@ -89,8 +89,8 @@ export async function tagsSection(rerender) {
 }
 
 // ---------------------------------------------------------------- signatures
-const PLATFORM_OPTS = [['youtube', 'YouTube'], ['facebook', 'Facebook'], ['instagram', 'Instagram'], ['linkedin', 'LinkedIn'], ['x', 'X']];
-const PROV_PLATFORM = { youtube: 'youtube', facebook: 'facebook', instagram: 'instagram', 'instagram-standalone': 'instagram', linkedin: 'linkedin', 'linkedin-page': 'linkedin', x: 'x' };
+const PLATFORM_OPTS = [['youtube', 'YouTube'], ['facebook', 'Facebook'], ['instagram', 'Instagram'], ['linkedin', 'LinkedIn'], ['x', 'X'], ['tiktok', 'TikTok']];
+const PROV_PLATFORM = { youtube: 'youtube', facebook: 'facebook', instagram: 'instagram', 'instagram-standalone': 'instagram', linkedin: 'linkedin', 'linkedin-page': 'linkedin', x: 'x', tiktok: 'tiktok' };
 
 export async function loadSignatures() { try { state.signatures = (await api('GET', '/signatures')).signatures; } catch { state.signatures = []; } return state.signatures; }
 export async function loadTemplates() { try { state.templates = (await api('GET', '/templates')).templates; } catch { state.templates = []; } return state.templates; }

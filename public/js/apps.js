@@ -7,7 +7,7 @@ const STATUS = {
   configured_env: ['Configured in .env', 's-published'],
   not_configured: ['Not set up', 's-draft'],
 };
-const LOGOS = { meta: ['facebook', 'instagram'], instagram: ['instagram'], google: ['youtube'], x: ['x'], linkedin: ['linkedin'], 'linkedin-pages': ['linkedin'] };
+const LOGOS = { meta: ['facebook', 'instagram'], instagram: ['instagram'], google: ['youtube'], x: ['x'], linkedin: ['linkedin'], 'linkedin-pages': ['linkedin'], tiktok: ['tiktok'] };
 const BLURB = {
   meta: 'Facebook Pages and Instagram accounts linked to a Page',
   instagram: 'Instagram accounts that log in directly, no Page needed',
@@ -15,9 +15,10 @@ const BLURB = {
   x: 'X accounts: posts, threads, photos and video (pay-per-use API)',
   linkedin: 'LinkedIn profiles, and Company Pages once the Community Management API is approved',
   'linkedin-pages': 'Optional: a second LinkedIn app that holds Community Management API access',
+  tiktok: 'TikTok accounts: videos, photo posts and inbox drafts (private-only until TikTok audits the app)',
 };
-const NAME = { meta: 'Meta', instagram: 'Instagram Login', google: 'Google', x: 'X', linkedin: 'LinkedIn', 'linkedin-pages': 'LinkedIn Pages app' };
-const CONSOLE = { meta: 'https://developers.facebook.com/apps', instagram: 'https://developers.facebook.com/apps', google: 'https://console.cloud.google.com/apis/credentials', x: 'https://console.x.com', linkedin: 'https://www.linkedin.com/developers/apps', 'linkedin-pages': 'https://www.linkedin.com/developers/apps' };
+const NAME = { meta: 'Meta', instagram: 'Instagram Login', google: 'Google', x: 'X', linkedin: 'LinkedIn', 'linkedin-pages': 'LinkedIn Pages app', tiktok: 'TikTok' };
+const CONSOLE = { meta: 'https://developers.facebook.com/apps', instagram: 'https://developers.facebook.com/apps', google: 'https://console.cloud.google.com/apis/credentials', x: 'https://console.x.com', linkedin: 'https://www.linkedin.com/developers/apps', 'linkedin-pages': 'https://www.linkedin.com/developers/apps', tiktok: 'https://developers.tiktok.com/apps' };
 
 const WHY = {
   pages_show_list: 'See the Pages you manage, so you can pick one',
@@ -49,6 +50,12 @@ const WHY = {
   r_organization_social: 'Read the Page posts (to find a post after a timeout)',
   w_organization_social: 'Publish posts, images, videos and documents as the Page',
   rw_organization_admin: 'List the Pages you admin and read Page analytics',
+  'user.info.basic': 'See your TikTok name and avatar',
+  'user.info.profile': 'See your @username (for post links)',
+  'user.info.stats': 'Read follower, like and video counts',
+  'video.publish': 'Post videos and photos to your TikTok profile',
+  'video.upload': 'Send drafts to your TikTok inbox',
+  'video.list': 'Read your public videos and their stats',
 };
 const shortScope = (s) => s.replace(/^https:\/\/www\.googleapis\.com\/auth\//, '');
 const mark = (kind) => { const el = h('span', { class: 'pmark' }); el.innerHTML = MARKS[kind]; return el; };

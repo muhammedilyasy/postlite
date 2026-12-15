@@ -8,7 +8,7 @@ import { tagPicker, loadSignatures, withSignature, sigApplies } from './content.
 import { dropdown } from './ui.js';
 
 const LAST_BRAND = 'pl_last_brand';
-import { validatePost, defaultSettings, PLATFORMS, YOUTUBE_CATEGORIES, describeKind, captionLength, xWeightedLength } from '/assets/shared/validate.js';
+import { validatePost, defaultSettings, PLATFORMS, YOUTUBE_CATEGORIES, TIKTOK_PRIVACY, describeKind, captionLength, xWeightedLength } from '/assets/shared/validate.js';
 import { formatLocal, parseLocal } from '/assets/shared/time.js';
 
 export { relTime };
@@ -27,7 +27,7 @@ function formToRule(r) {
 
 export async function openComposer({ groupId = null, at = null, media = null, accountIds = null, template = null, onSaved = () => {} } = {}) {
   const tz = state.settings.timezone;
-  const st = { id: null, focusEl: null, tags: [], repeat: { frequency: '', interval_days: 2, end: 'never', until: '', count: 4 }, series: null, applyFuture: true, content: '', media: [], publish_at: at, targets: new Map(), locked: new Set(), active: null, status: 'draft', approval_note: null, thumbs: new Map(), serverErrors: {} };
+  const st = { id: null, focusEl: null, tags: [], repeat: { frequency: '', interval_days: 2, end: 'never', until: '', count: 4 }, series: null, applyFuture: true, content: '', media: [], publish_at: at, targets: new Map(), locked: new Set(), active: null, status: 'draft', approval_note: null, thumbs: new Map(), serverErrors: {}, tt: new Map() };
   if (groupId) {
     const { post } = await api('GET', `/posts/${groupId}`);
     Object.assign(st, { id: post.id, content: post.content, media: post.media, publish_at: post.publish_at, status: post.status, approval_note: post.approval_note, tags: (post.tags || []).map((t) => t.id), seriesIndex: post.series_index });
@@ -88,6 +88,7 @@ export async function openComposer({ groupId = null, at = null, media = null, ac
     if (a.status !== 'active') v.errors.unshift('Account needs to be reconnected.');
     if (a.disabled) v.warnings.unshift('Publishing to this channel is paused: a scheduled post waits until you resume it, and “Post now” is not possible.');
     if (st.media.some((m) => m?.purged)) v.errors.unshift('Re-upload the media that was removed after publishing.');
+    if (a.provider === 'tiktok') ttChecks(aid, t.settings, v);
     if (st.serverErrors[aid]) v.errors.push(...st.serverErrors[aid].filter((e) => !v.errors.includes(e)));
     return v;
   };
@@ -406,6 +407,7 @@ export async function openComposer({ groupId = null, at = null, media = null, ac
         h('div', { class: 'notice info small' }, icon('info', 14), h('span', {}, 'Uploads use the separate videos.insert quota (default 100 uploads/day per project); custom thumbnails cost 50 of the 10,000 daily units. See the YouTube setup guide for the API audit.')));
     }
     if (a.provider === 'x') return xSettings(a, t, sel);
+    if (a.provider === 'tiktok') return ttSettings(a, t, chk);
     if (a.provider === 'linkedin' || a.provider === 'linkedin-page') {
       return h('div', { class: 'settings' },
         field('Type', seg('post_type', [['post', 'Post'], ['document', 'Document (PDF)']])),
@@ -430,6 +432,90 @@ export async function openComposer({ groupId = null, at = null, media = null, ac
         s.is_trial_reel ? field('Graduation', sel('graduation_strategy', [['MANUAL', 'Manual'], ['SS_PERFORMANCE', 'Based on performance']])) : null,
       ] : null,
       s.post_type !== 'story' ? field('First comment', txt('first_comment', 'Optional')) : null);
+  }
+
+  // ---- TikTok: creator info is fetched fresh every time the composer opens (TikTok's sharing guidelines) ----
+  function ttCreator(aid) {
+    let c = st.tt.get(aid);
+    if (!c) {
+      c = { loading: true };
+      st.tt.set(aid, c);
+      api('GET', `/accounts/${aid}/tiktok-creator-info`)
+        .then((r) => st.tt.set(aid, { info: r.creator }))
+        .catch((e) => st.tt.set(aid, { error: e.message }))
+        .finally(() => { if (st.active === aid) renderSide(); else refreshLive(); });
+    }
+    return c;
+  }
+  /** Rules that need the creator info: "Who can view" offered now, the account's longest video, posting blocked. */
+  function ttChecks(aid, s, v) {
+    if (s.mode === 'draft') return;
+    const c = ttCreator(aid);
+    if (c.error) { v.errors.unshift(`TikTok cannot take a post from this account right now: ${c.error}`); return; }
+    if (!c.info) return;
+    const opts = c.info.privacy_level_options || [];
+    if (s.privacy_level && !opts.includes(s.privacy_level)) v.errors.push(`TikTok does not offer “${TIKTOK_PRIVACY.find(([k]) => k === s.privacy_level)?.[1] || s.privacy_level}” for this account; pick another “Who can view”.`);
+    const vid = st.media.find((m) => m.kind === 'video');
+    const max = c.info.max_video_post_duration_sec;
+    if (vid?.duration && max && vid.duration > max + 0.5) v.errors.push(`This TikTok account can post videos up to ${max >= 60 ? `${Math.round(max / 6) / 10} min` : `${max} s`}; the video is ${Math.round(vid.duration)} s.`);
+  }
+  function ttSettings(a, t, chk) {
+    const s = t.settings;
+    const c = ttCreator(a.id);
+    const ci = c.info || {};
+    const photos = !st.media.some((m) => m.kind === 'video') && st.media.length > 0;
+    const draft = s.mode === 'draft';
+    const what = photos ? 'photo' : 'video';
+    const opts = ci.privacy_level_options || [];
+    const branded = !!(s.disclose && s.brand_content);
+    const privacy = h('select', { class: 'input', 'aria-label': 'Who can view this post', onchange: (e) => set(t, 'privacy_level', e.target.value, true) },
+      h('option', { value: '', selected: !s.privacy_level, disabled: true }, c.loading ? 'Loading options…' : 'Choose who can view'),
+      TIKTOK_PRIVACY.filter(([v]) => opts.includes(v)).map(([v, l]) => {
+        const off = branded && v === 'SELF_ONLY';
+        return h('option', { value: v, selected: s.privacy_level === v, disabled: off, title: off ? 'Branded content visibility cannot be set to private.' : '' }, l);
+      }));
+    const toggle = (k, label, disabledBy) => {
+      const el = chk(k, label);
+      if (disabledBy) { const i = el.querySelector('input'); i.disabled = true; i.checked = false; s[k] = false; el.title = 'Turned off for this account in TikTok'; el.classList.add('muted'); }
+      return el;
+    };
+    const pick = (k, on) => {
+      s[k] = on;
+      // Branded content can't be private: move "Only me" to nothing chosen and say so.
+      if (k === 'brand_content' && on && s.privacy_level === 'SELF_ONLY') { s.privacy_level = ''; toast('Branded content can’t be private: choose who can view it again.', 'info'); }
+      renderSide();
+    };
+    const label = s.disclose && (s.brand_content || s.brand_organic) ? (s.brand_content ? 'Paid partnership' : 'Promotional content') : null;
+    const musicLink = h('a', { href: 'https://www.tiktok.com/legal/page/global/music-usage-confirmation/en', target: '_blank', rel: 'noopener' }, 'Music Usage Confirmation');
+    const bcLink = h('a', { href: 'https://www.tiktok.com/legal/page/global/bc-policy/en', target: '_blank', rel: 'noopener' }, 'Branded Content Policy');
+    return h('div', { class: 'settings tt-settings' },
+      h('div', { class: 'tt-creator' },
+        c.loading ? h('span', { class: 'muted small' }, 'Checking the TikTok account…')
+          : c.error ? h('div', { class: 'notice error small' }, icon('x-circle', 14), h('span', {}, `TikTok: ${c.error} Try again later.`))
+            : [ci.avatar_url ? h('img', { class: 'tt-av', src: ci.avatar_url, alt: '' }) : avatar(a, 28), h('div', { class: 'min0' }, h('div', { class: 'strong ellipsis' }, ci.nickname || a.name), h('div', { class: 'muted small' }, `Posting to @${ci.username || a.username || ''}`))]),
+      field('Post', segmented([['direct', 'Post to profile'], ['draft', 'Send to TikTok inbox']], s.mode || 'direct', (v) => set(t, 'mode', v, true), { label: 'TikTok post mode' }),
+        draft ? 'TikTok sends it to the creator’s inbox; they finish and post it in the app.' : null),
+      photos ? field('Title', (() => { const i = h('input', { class: 'input', placeholder: 'Optional, up to 90 characters', maxlength: 90 }); i.value = s.title || ''; i.addEventListener('input', debounce(() => set(t, 'title', i.value), 150)); return i; })(), 'The caption becomes the photo description') : null,
+      draft ? null : [
+        field('Who can view this post', privacy, opts.length === 1 && opts[0] === 'SELF_ONLY' ? 'Only “Only me” is available: the TikTok app is not audited yet, or the account is private.' : null),
+        h('div', { class: 'field' }, h('span', {}, 'Allow people to'),
+          h('div', { class: 'row gap wrap' },
+            toggle('allow_comment', 'Comment', ci.comment_disabled),
+            photos ? null : toggle('allow_duet', 'Duet', ci.duet_disabled),
+            photos ? null : toggle('allow_stitch', 'Stitch', ci.stitch_disabled))),
+        h('div', { class: 'field' },
+          h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!s.disclose, onchange: (e) => { s.disclose = e.target.checked; if (!s.disclose) { s.brand_organic = false; s.brand_content = false; } renderSide(); } }), 'Disclose post content'),
+          s.disclose ? h('div', { class: 'tt-disclose' },
+            h('small', { class: 'muted' }, 'Turn on to show that this post promotes goods or services in exchange for something of value.'),
+            h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!s.brand_organic, onchange: (e) => pick('brand_organic', e.target.checked) }), h('span', {}, 'Your brand', h('small', { class: 'muted block' }, 'You are promoting yourself or your own business.'))),
+            h('label', { class: 'check', title: s.privacy_level === 'SELF_ONLY' ? 'Branded content visibility cannot be set to private.' : '' }, h('input', { type: 'checkbox', checked: !!s.brand_content, disabled: s.privacy_level === 'SELF_ONLY', onchange: (e) => pick('brand_content', e.target.checked) }), h('span', {}, 'Branded content', h('small', { class: 'muted block' }, 'You are promoting another brand or a third party.'))),
+            label ? h('div', { class: 'notice info small' }, icon('info', 14), h('span', {}, `Your ${what} will be labeled “${label}”.`))
+              : h('div', { class: 'notice warn small' }, icon('alert', 14), h('span', {}, 'You need to indicate if your content promotes yourself, a third party, or both.'))) : null),
+      ],
+      photos ? chk('auto_add_music', 'Let TikTok add music') : null,
+      chk('is_aigc', 'AI-generated content'),
+      h('p', { class: 'small muted tt-consent' }, 'By posting, you agree to TikTok’s ', branded ? [bcLink, ' and '] : null, musicLink, '.'),
+      draft ? null : h('p', { class: 'small muted' }, 'After publishing, it can take a few minutes for the post to appear on the TikTok profile.'));
   }
 
   /** X: reply settings + thread items (each with its own text, counter and media). */
@@ -486,6 +572,13 @@ export async function openComposer({ groupId = null, at = null, media = null, ac
           media.length ? h('div', { class: `pv-grid n${Math.min(media.length, 4)}` }, media.slice(0, 4).map((md) => mediaVisual(md))) : null));
       return h('div', { class: 'preview x' }, post(cap, st.media, true),
         (t.settings.thread || []).map((it) => post(it.text, (it.media || []).map((id) => st.thumbs.get(id)).filter(Boolean), false)));
+    }
+    if (p === 'tiktok') {
+      const ci = st.tt.get(a.id)?.info || {};
+      return h('div', { class: 'preview tt' }, h('div', { class: 'pv-media' }, mediaEl || h('div', { class: 'pv-empty' }, icon('play', 20), 'Add a video or photos'), st.media.length > 1 ? h('span', { class: 'pv-count' }, `1/${st.media.length}`) : null),
+        h('div', { class: 'tt-over' }, h('strong', {}, `@${ci.username || a.username || a.name}`),
+          t.settings.title && first?.kind === 'image' ? h('div', { class: 'tt-title' }, t.settings.title) : null,
+          cap ? h('div', { class: 'pv-cap' }, cap.length > 120 ? `${cap.slice(0, 120)}… more` : cap) : null));
     }
     if (p === 'linkedin' || p === 'linkedin-page') {
       const doc = t.settings.post_type === 'document' && first?.kind === 'document';

@@ -57,11 +57,12 @@ Each key has a rate limit (default 120 req/min → HTTP 429 + `Retry-After`). Ev
 }
 ```
 
-## X and LinkedIn
+## X, LinkedIn and TikTok
 
 - **X threads**: the first post is `content` + `media_ids`; follow-ups go in `settings.thread: [{ "text": "2/ …", "media": ["<media id>"] }]`. Each item is billed as an X post, and a URL in a post makes it much more expensive; prefer one link at the end. Check `validate_post` → `caption_length` (weighted: URLs count 23).
 - **LinkedIn documents**: upload a PDF (`upload_media_from_url` works; kind `document`), then `settings: { "post_type": "document", "document_title": "…" }`. PDFs are rejected for every other platform, so give LinkedIn its own post or target override.
 - **LinkedIn first comment / analytics** need the Community Management API; without it the post publishes with a `warning` and analytics return one `needs_approval` notice. Don't retry those.
+- **TikTok**: call `get_tiktok_creator_info` for the account first and set `settings.privacy_level` to one of its `privacy_level_options`; there is no default, and an unaudited TikTok app only offers `SELF_ONLY`. Comments, Duet and Stitch are off unless you set `allow_comment` / `allow_duet` / `allow_stitch`. Photo posts need JPEG/WebP and a verified `PUBLIC_URL` domain; videos upload directly. `settings.mode: "draft"` sends the post to the creator's TikTok inbox to finish in the app.
 - **Reconnects**: LinkedIn accounts expire after 60 days unless LinkedIn granted refresh tokens; X tokens refresh automatically. On `account.needs_reconnect`, call `get_connect_url` and ask the human.
 
 ## Brands

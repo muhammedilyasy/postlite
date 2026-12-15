@@ -157,7 +157,7 @@ export function viewOnLink(t, { cls = 'btn small ghost', iconOnly = false } = {}
   return h('a', { class: cls, href: t.published_url, target: '_blank', rel: 'noopener', 'aria-label': label, title: label, onclick: (e) => e.stopPropagation() },
     iconOnly ? null : h('span', {}, label), icon('external', 13));
 }
-const PLATFORM_NAME = { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram', 'instagram-standalone': 'Instagram', x: 'X', linkedin: 'LinkedIn', 'linkedin-page': 'LinkedIn' };
+const PLATFORM_NAME = { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram', 'instagram-standalone': 'Instagram', x: 'X', linkedin: 'LinkedIn', 'linkedin-page': 'LinkedIn', tiktok: 'TikTok' };
 export const platformName = (provider) => PLATFORM_NAME[provider] || provider;
 
 /** One quiet line under media when any original was removed after publishing. */

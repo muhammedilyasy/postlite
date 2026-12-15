@@ -1,4 +1,4 @@
-// Platform apps: each workspace's developer-app credentials (Meta, Instagram Login, Google) managed in the
+// Platform apps: each workspace's developer-app credentials (Meta, Instagram Login, Google, X, LinkedIn, TikTok) managed in the
 // UI/API instead of .env. Stored in workspace_settings with the secret AES-GCM encrypted (TOKEN_ENC_KEY).
 // Resolution order per app: saved in DB (both id + secret) → .env → not configured.
 // createApps() replaces cfg.meta / cfg.instagram / cfg.google with live getters, so every OAuth start,
@@ -125,6 +125,26 @@ export const APPS = {
       'Only needed when your Community Management API access is on a different LinkedIn app than the one above.',
       'Auth tab → Authorized redirect URLs: add the redirect URI shown here.',
       'Copy that app\'s Client ID and Primary Client Secret here; LinkedIn Pages then connect through it.',
+    ],
+  },
+  tiktok: {
+    label: 'TikTok app (Login Kit + Content Posting API)',
+    guide: '/docs/setup/tiktok',
+    cfgKey: 'tiktok', idKey: 'clientKey', secretKey: 'clientSecret', env: ['TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET'],
+    idLabel: 'Client key', secretLabel: 'Client secret',
+    providers: ['tiktok'],
+    idPattern: /^[A-Za-z0-9_-]{8,64}$/, idHint: 'The Client key from your TikTok app page (letters and digits, e.g. "aw…" or "sbaw…" for sandbox).',
+    products: ['Login Kit (Web), with the redirect URI below', 'Content Posting API with Direct Post turned on', 'Scopes: user.info.basic, user.info.profile, user.info.stats, video.publish, video.upload, video.list', 'Photo posts: the domain of PUBLIC_URL verified under URL properties'],
+    apis: [],
+    links: { 'TikTok for Developers – Manage apps': 'https://developers.tiktok.com/apps', 'Content Posting API audit': 'https://developers.tiktok.com/application/content-posting-api' },
+    steps: [
+      'Open https://developers.tiktok.com/apps → Connect an app (owner: you or your organization). Fill in the icon, name, category, description, Terms of Service URL and Privacy Policy URL; platform "Web" with your PUBLIC_URL.',
+      'Add products: "Login Kit" and "Content Posting API". In the Content Posting API settings, turn on "Direct Post".',
+      'Scopes: add user.info.basic, user.info.profile, user.info.stats, video.publish, video.upload and video.list.',
+      'Login Kit → Redirect URI (Web): paste the redirect URI shown here exactly (HTTPS, no query string).',
+      'For photo posts: URL properties → verify the domain of PUBLIC_URL (DNS TXT record). Video posts upload the file directly and need no verification.',
+      'Copy the Client key and Client secret here, Save, press Test, then Accounts → Connect TikTok. Use the Sandbox tab and its target users to try it before the app review.',
+      'Until TikTok audits your app (Content Posting API audit), posts can only be "Only me" and the TikTok account must be private while posting.',
     ],
   },
 };
@@ -358,6 +378,23 @@ const TESTERS = {
       const msg = errText(e);
       if (code === 'invalid_client' || /client authentication|client_id|client secret/i.test(msg)) return { ok: false, verified: true, message: `LinkedIn rejected the client: ${msg}` };
       if (code === 'invalid_request' || code === 'invalid_grant' || /authorization code|redirect/i.test(msg)) return { ok: true, verified: true, message: 'Client ID and secret accepted by LinkedIn (the test stopped at the dummy authorization code, as expected).' };
+      return { ok: true, verified: false, message: `Will be verified on first connect (${msg}).` };
+    }
+  },
+
+  // TikTok: client_credentials returns a client token only when the key and secret match.
+  async tiktok(cfg, { id, secret }) {
+    try {
+      const r = await request(`${cfg.urls.tiktokApi}/v2/oauth/token/`, { form: { client_key: id, client_secret: secret, grant_type: 'client_credentials' }, ...timeout(cfg) });
+      if (r.access_token) return { ok: true, verified: true, message: 'Client key and secret accepted by TikTok. Scopes, Direct Post and the redirect URI are checked on first connect.' };
+      const msg = [r.error, r.error_description].filter(Boolean).join(' — ') || 'no access token returned';
+      if (/client/i.test(msg)) return { ok: false, verified: true, message: `TikTok rejected the client: ${msg}` };
+      return { ok: true, verified: false, message: `Will be verified on first connect (${msg}).` };
+    } catch (e) {
+      if (e.kind === 'transient') throw e;
+      const code = errCode(e);
+      const msg = errText(e);
+      if (code === 'invalid_client' || code === 'unauthorized_client' || /client/i.test(msg)) return { ok: false, verified: true, message: `TikTok rejected the client: ${msg}` };
       return { ok: true, verified: false, message: `Will be verified on first connect (${msg}).` };
     }
   },

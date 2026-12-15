@@ -9,6 +9,7 @@ Start with the [setup index](setup/README.md), which has a 10-minute quickstart 
 - [YouTube (Google Cloud project and OAuth client)](setup/youtube.md)
 - [LinkedIn profiles and Company Pages](setup/linkedin.md)
 - [X (developer app and pay-per-use credits)](setup/x.md)
+- [TikTok (Login Kit + Content Posting API)](setup/tiktok.md)
 
 ## Hosting and sign-in
 

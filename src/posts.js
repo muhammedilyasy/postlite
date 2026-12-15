@@ -31,7 +31,7 @@ async function inChunks(ids, fn) {
 const marks = (n) => Array(n).fill('?').join(',');
 
 /** Platform (what people say) → providers (how accounts are stored). */
-export const PLATFORM_PROVIDERS = { youtube: ['youtube'], facebook: ['facebook'], instagram: ['instagram', 'instagram-standalone'], x: ['x'], linkedin: ['linkedin', 'linkedin-page'] };
+export const PLATFORM_PROVIDERS = { youtube: ['youtube'], facebook: ['facebook'], instagram: ['instagram', 'instagram-standalone'], x: ['x'], linkedin: ['linkedin', 'linkedin-page'], tiktok: ['tiktok'] };
 export const MEDIA_TYPES = ['video', 'image', 'text', 'carousel', 'story', 'reel', 'short', 'document', 'thread'];
 
 // What a post is, from its settings and effective media (per target; same rules as describeKind()).

@@ -1,7 +1,7 @@
 {
   "name": "postlite",
   "version": "0.1.0",
-  "description": "Self-hosted social media scheduler for YouTube, Facebook Pages, Instagram, LinkedIn and X, with a REST API, MCP server and CLI. Runs as one Node process with SQLite or on Cloudflare's free plan.",
+  "description": "Self-hosted social media scheduler for YouTube, Facebook Pages, Instagram, LinkedIn, X and TikTok, with a REST API, MCP server and CLI. Runs as one Node process with SQLite or on Cloudflare's free plan.",
   "keywords": [
     "social-media-scheduler",
     "self-hosted",
@@ -12,6 +12,7 @@
     "linkedin",
     "twitter",
     "x",
+    "tiktok",
     "mcp",
     "ai-agents",
     "cloudflare-workers",

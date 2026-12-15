@@ -39,6 +39,7 @@ export function getConfig(env = {}, { platform = 'node' } = {}) {
     x: { clientId: E('X_CLIENT_ID'), clientSecret: E('X_CLIENT_SECRET') },
     linkedin: { clientId: E('LINKEDIN_CLIENT_ID'), clientSecret: E('LINKEDIN_CLIENT_SECRET') },
     // Optional second LinkedIn app for Company Pages (Community Management API), when it lives on its own app.
+    tiktok: { clientKey: E('TIKTOK_CLIENT_KEY'), clientSecret: E('TIKTOK_CLIENT_SECRET') },
     linkedinPages: { clientId: E('LINKEDIN_PAGES_CLIENT_ID'), clientSecret: E('LINKEDIN_PAGES_CLIENT_SECRET') },
     // Extra scopes once LinkedIn approved them for your app, e.g. "r_member_postAnalytics w_member_social_feed".
     linkedinExtraScopes: E('LINKEDIN_EXTRA_SCOPES'),
@@ -61,6 +62,8 @@ export function getConfig(env = {}, { platform = 'node' } = {}) {
       xWww: trimSlash(E('X_WWW_URL') || 'https://x.com'),
       linkedinApi: trimSlash(E('LINKEDIN_API_BASE_URL') || 'https://api.linkedin.com'),
       linkedinWww: trimSlash(E('LINKEDIN_WWW_URL') || 'https://www.linkedin.com'),
+      tiktokApi: trimSlash(E('TIKTOK_API_BASE_URL') || 'https://open.tiktokapis.com'),
+      tiktokWww: trimSlash(E('TIKTOK_WWW_URL') || 'https://www.tiktok.com'),
     },
     scheduler: {
       tickMs: num(E('SCHEDULER_TICK_MS'), 15000),
@@ -122,6 +125,8 @@ export function getConfig(env = {}, { platform = 'node' } = {}) {
     },
     allowPrivateMediaUrls: E('ALLOW_PRIVATE_MEDIA_URLS') === '1',
     webhooks: { backoffMs: num(E('WEBHOOK_BACKOFF_MS'), 30000), maxAttempts: num(E('WEBHOOK_MAX_ATTEMPTS'), 6) },
+    // TikTok FILE_UPLOAD chunk size (TikTok allows 5–64 MB; the last chunk takes the remainder).
+    tiktokChunkBytes: num(E('TIKTOK_CHUNK_BYTES'), 10 * 1024 * 1024),
     youtubeChunkBytes: num(E('YOUTUBE_CHUNK_BYTES'), (workers ? 64 : 8) * 1024 * 1024),
     youtubeMaxBytesPerStep: num(E('YOUTUBE_MAX_BYTES_PER_STEP'), workers ? 512 * 1024 * 1024 : 0), // 0 = unlimited
     fetchTimeoutMs: num(E('FETCH_TIMEOUT_MS'), 120000),

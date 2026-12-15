@@ -15,7 +15,7 @@ const DAY = 86400000;
 const pad = (n) => String(n).padStart(2, '0');
 const parse = (s) => { try { return JSON.parse(s || '{}') || {}; } catch { return {}; } };
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
-const PROVIDER = { facebook: 'Facebook', instagram: 'Instagram', 'instagram-standalone': 'Instagram', youtube: 'YouTube', x: 'X', linkedin: 'LinkedIn', 'linkedin-page': 'LinkedIn' };
+const PROVIDER = { facebook: 'Facebook', instagram: 'Instagram', 'instagram-standalone': 'Instagram', youtube: 'YouTube', x: 'X', linkedin: 'LinkedIn', 'linkedin-page': 'LinkedIn', tiktok: 'TikTok' };
 
 export function createNotifications({ db, ws, cfg, settings, mailer, kick = () => {}, log = () => {} }) {
   if (!ws) throw new Error('createNotifications: workspace id required');

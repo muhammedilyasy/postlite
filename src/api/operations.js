@@ -5,7 +5,7 @@ import { HttpError } from '../errors.js';
 import { fromBase64 } from '../bytes.js';
 import { meteredFetch, meter } from '../meter.js';
 import { validate } from './schema.js';
-import { PLATFORMS, LIMITS, YOUTUBE_CATEGORIES, defaultSettings, validatePost, describeKind, captionLength } from '../shared/validate.js';
+import { PLATFORMS, LIMITS, YOUTUBE_CATEGORIES, TIKTOK_PRIVACY, defaultSettings, validatePost, describeKind, captionLength } from '../shared/validate.js';
 import { parseLocal, nextSlots, formatLocal } from '../shared/time.js';
 import { SCOPES, SCOPE_HELP } from '../apikeys.js';
 import { WEBHOOK_EVENTS } from '../webhooks.js';
@@ -74,6 +74,22 @@ SETTINGS_SCHEMAS.linkedin = S({
   },
 });
 SETTINGS_SCHEMAS['linkedin-page'] = SETTINGS_SCHEMAS.linkedin;
+SETTINGS_SCHEMAS.tiktok = S({
+  properties: {
+    mode: { type: 'string', enum: ['direct', 'draft'], description: 'direct = publish on the profile (default); draft = send to the creator\'s TikTok inbox to finish in the app (needs video.upload).' },
+    privacy_level: { type: 'string', enum: ['', ...TIKTOK_PRIVACY.map(([v]) => v)], description: 'Who can view (required for direct posts, no default): one of the options get_tiktok_creator_info returns for the account right now. Unaudited TikTok apps can only use SELF_ONLY.' },
+    allow_comment: { type: 'boolean', description: 'Let people comment. Default false.' },
+    allow_duet: { type: 'boolean', description: 'Videos: allow Duet. Default false.' },
+    allow_stitch: { type: 'boolean', description: 'Videos: allow Stitch. Default false.' },
+    disclose: { type: 'boolean', description: 'Commercial content disclosure. When true, set brand_organic and/or brand_content.' },
+    brand_organic: { type: 'boolean', description: 'Promotes your own brand: labeled "Promotional content".' },
+    brand_content: { type: 'boolean', description: 'Promotes a third party: labeled "Paid partnership". Cannot be SELF_ONLY.' },
+    is_aigc: { type: 'boolean', description: 'Label the post as AI-generated content.' },
+    title: str('Photo posts: title (≤ 90 chars). The caption becomes the description.', { maxLength: 90 }),
+    auto_add_music: { type: 'boolean', description: 'Photo posts: let TikTok add music. Default true.' },
+    cover_timestamp_ms: { type: ['integer', 'null'], minimum: 0, description: 'Video: frame (milliseconds) used as the cover. Default: first frame.' },
+  },
+});
 
 const TARGET = S({
   required: ['account_id'],
@@ -369,6 +385,7 @@ RULES['instagram-standalone'] = RULES.instagram;
 RULES.x = ['Text ≤ 280 weighted characters (URLs count 23, emoji/CJK count 2); X Premium accounts up to 25,000.', 'Up to 4 photos (≤ 5 MB), or 1 GIF (≤ 15 MB), or 1 video (MP4/MOV, ≤ 20 min; 125 min with Premium).', 'settings.thread adds follow-up posts as a reply chain (each one is billed as a post).', 'X API is pay-per-use: every post and read costs credits; posts containing a URL cost more.'];
 RULES.linkedin = ['Text ≤ 3000 characters (sent as LinkedIn little text; #hashtags stay clickable).', '1–20 images (JPG/PNG/GIF, < 36 MP), or 1 MP4 video (3 s–30 min, 75 KB–500 MB), or post_type=document with 1 PDF (≤ 100 MB, 300 pages).', 'Access tokens last 60 days; reconnect unless LinkedIn approved refresh tokens for your app.', 'First comments and analytics need the Community Management API.'];
 RULES['linkedin-page'] = RULES.linkedin;
+RULES.tiktok = ['One video (MP4/MOV/WebM, ≤ 4 GB, 360–4096 px; ≤ 3 min for every account, up to 10 min for some) or 1–35 photos (JPEG/WebP, ≤ 20 MB, ≤ 1080p).', 'Caption ≤ 2200 characters (photo posts: caption is the description, settings.title ≤ 90).', 'settings.privacy_level is required for direct posts and must be one of the options from get_tiktok_creator_info; there is no default.', 'Photos are downloaded by TikTok from PUBLIC_URL, whose domain must be verified in the TikTok app. Videos are uploaded directly.', 'Until the TikTok app passes the Content Posting API audit: SELF_ONLY only, the account must be private, at most 5 creators a day.', 'About 15 posts per creator per day across all apps.'];
 const EXAMPLES = {
   youtube: { account_id: '<youtube account id>', settings: { title: 'My first Short', privacy: 'public', isShort: true, tags: ['shorts', 'howto'] } },
   facebook: { account_id: '<facebook page id>', settings: { post_type: 'post', first_comment: 'Link in bio!' } },
@@ -377,6 +394,7 @@ const EXAMPLES = {
   x: { account_id: '<x account id>', settings: { thread: [{ text: '2/ The details…' }, { text: '3/ Link in the next post', media: [] }] } },
   linkedin: { account_id: '<linkedin account id>', settings: { post_type: 'post', visibility: 'PUBLIC', first_comment: 'Sources in the comments' } },
   'linkedin-page': { account_id: '<linkedin page id>', settings: { post_type: 'document', document_title: 'Q3 report' } },
+  tiktok: { account_id: '<tiktok account id>', settings: { privacy_level: 'SELF_ONLY', allow_comment: true } },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -427,6 +445,31 @@ export const operations = [
       if (!(await core.integrations.get(i.account_id))) throw new HttpError(404, 'Account not found.');
       const r = await core.integrations.check(i.account_id);
       return { ...r, account: await core.integrations.get(i.account_id) };
+    },
+  },
+  {
+    name: 'get_tiktok_creator_info', method: 'GET', path: '/accounts/{account_id}/tiktok-creator-info', scope: 'read', tags: ['accounts'], readOnly: true,
+    summary: 'What a TikTok account may post right now',
+    description: 'TikTok creator info: nickname, the "Who can view" options (privacy_level_options) this account offers now, whether comments/Duet/Stitch are turned off, and the longest video it may post. Call it before creating a TikTok post and pick settings.privacy_level from the options.',
+    input: S({ required: ['account_id'], properties: { account_id: id('TikTok account') } }),
+    handler: async (core, i) => {
+      const a = await core.integrations.get(i.account_id);
+      if (!a) throw new HttpError(404, `Account ${i.account_id} not found. Call list_accounts.`);
+      if (a.provider !== 'tiktok') throw new HttpError(400, 'Not a TikTok account.');
+      const p = providers.tiktok;
+      const ask = (integ) => p.creatorInfo({ cfg: core.cfg, integration: integ, token: integ.access_token });
+      try {
+        let integ = await core.integrations.fresh(i.account_id);
+        try { return { creator: await ask(integ) }; } catch (e) {
+          if (e.kind !== 'auth' || e.code === 'scope_not_authorized') throw e;
+          integ = await core.integrations.refresh(i.account_id);
+          return { creator: await ask(integ) };
+        }
+      } catch (e) {
+        if (e instanceof HttpError) throw e;
+        if (e.kind === 'auth' || e.kind === 'disconnect') await core.integrations.markNeedsReconnect(i.account_id, e.message);
+        throw new HttpError(e.kind === 'transient' ? 503 : 409, e.message, { code: e.code || null });
+      }
     },
   },
   {

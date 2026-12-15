@@ -9,7 +9,11 @@ export const PLATFORMS = {
   x: { label: 'X', color: '#e7e9ea', maxCaption: 280, captionLabel: 'Post text', weighted: true },
   linkedin: { label: 'LinkedIn profile', color: '#0a66c2', maxCaption: 3000, captionLabel: 'Post text' },
   'linkedin-page': { label: 'LinkedIn Page', color: '#0a66c2', maxCaption: 3000, captionLabel: 'Post text' },
+  tiktok: { label: 'TikTok', color: '#25f4ee', maxCaption: 2200, captionLabel: 'Caption' },
 };
+
+/** TikTok "Who can view" values (privacy_level) and their labels in the TikTok app. */
+export const TIKTOK_PRIVACY = [['PUBLIC_TO_EVERYONE', 'Everyone'], ['MUTUAL_FOLLOW_FRIENDS', 'Friends'], ['FOLLOWER_OF_CREATOR', 'Followers'], ['SELF_ONLY', 'Only me']];
 
 export const YOUTUBE_CATEGORIES = [
   ['1', 'Film & Animation'], ['2', 'Autos & Vehicles'], ['10', 'Music'], ['15', 'Pets & Animals'],
@@ -32,6 +36,10 @@ export const LIMITS = {
   x: { maxChars: 280, premiumChars: 25000, maxImages: 4, imageMaxBytes: 5 * 1024 * 1024, gifMaxBytes: 15 * 1024 * 1024, videoMaxSec: 20 * 60, premiumVideoMaxSec: 125 * 60, videoMinSec: 0.5, videoMaxBytes: 8 * 1024 ** 3, maxThread: 25 },
   // learn.microsoft.com/linkedin: commentary ≤ 3000; MultiImage 2–20 images (JPG/GIF/PNG, < 36,152,320 px);
   // video MP4 3 s–30 min, 75 KB–500 MB; documents PDF/PPT(X)/DOC(X) ≤ 100 MB and 300 pages; comments ≤ 1250.
+  // developers.tiktok.com (Content Posting API): video caption ≤ 2200 UTF-16 units; MP4/MOV/WebM ≤ 4 GB, ≤ 10 min
+  // (3 min for every creator, 5 or 10 min for some), 360–4096 px; photos JPEG/WebP ≤ 20 MB, ≤ 1080p, 1–35 per post,
+  // photo title ≤ 90 and description ≤ 4000.
+  tiktok: { maxChars: 2200, videoMaxBytes: 4 * 1024 ** 3, videoMaxSec: 600, videoCommonMaxSec: 180, minPx: 360, maxPx: 4096, maxPhotos: 35, photoMaxBytes: 20 * 1024 * 1024, photoTitleMax: 90 },
   linkedin: { maxChars: 3000, maxImages: 20, imageMaxPixels: 36152320, videoMinSec: 3, videoMaxSec: 30 * 60, videoMinBytes: 75 * 1024, videoMaxBytes: 500 * 1024 * 1024, documentMaxBytes: 100 * 1024 * 1024, commentMax: 1250, titleMax: 400 },
 };
 
@@ -77,6 +85,9 @@ export const defaultSettings = (provider) => {
     case 'linkedin':
     case 'linkedin-page':
       return { post_type: 'post', visibility: 'PUBLIC', document_title: '', url: '', url_title: '', first_comment: '' };
+    case 'tiktok':
+      // TikTok's rules: no default "Who can view", interactions and disclosure off until the person turns them on.
+      return { mode: 'direct', privacy_level: '', allow_comment: false, allow_duet: false, allow_stitch: false, disclose: false, brand_organic: false, brand_content: false, is_aigc: false, title: '', auto_add_music: true };
     default:
       return {};
   }
@@ -273,6 +284,38 @@ export function validatePost(provider, { caption = '', media = [], settings = {}
     }
     if (s.first_comment && charCount(s.first_comment) > L.commentMax) errors.push(`First comment is limited to ${L.commentMax} characters.`);
   }
+  if (provider === 'tiktok') {
+    const L = LIMITS.tiktok;
+    const draft = s.mode === 'draft';
+    if (!['direct', 'draft'].includes(s.mode || 'direct')) errors.push('TikTok mode must be direct (post now) or draft (send to the TikTok inbox).');
+    if (!media.length) errors.push('TikTok needs one video or 1–35 photos.');
+    if (videos.length > 1) errors.push('TikTok posts take one video.');
+    if (videos.length && images.length) errors.push('TikTok posts cannot mix photos and a video.');
+    if (images.length > L.maxPhotos) errors.push(`TikTok photo posts take up to ${L.maxPhotos} photos.`);
+    for (const v of videos) {
+      if (!['video/mp4', 'video/quicktime', 'video/webm'].includes(v.mime)) errors.push('TikTok videos must be MP4, MOV or WebM.');
+      if (v.size > L.videoMaxBytes) errors.push(`TikTok videos must be under 4 GB (${v.name || 'video'} is ${mb(v.size)}).`);
+      if (v.duration && v.duration > L.videoMaxSec) errors.push(`TikTok videos can be at most 10 minutes (video is ${Math.round(v.duration)} s).`);
+      else if (v.duration && v.duration > L.videoCommonMaxSec) warnings.push('Every TikTok account can post 3 minutes; longer videos only work on accounts TikTok allows 5 or 10 minutes.');
+      if (v.width && v.height && (Math.min(v.width, v.height) < L.minPx || Math.max(v.width, v.height) > L.maxPx)) errors.push(`TikTok videos must be ${L.minPx}–${L.maxPx} px wide and high (video is ${v.width}×${v.height}).`);
+    }
+    for (const i of images) {
+      if (!['image/jpeg', 'image/webp'].includes(i.mime)) errors.push(`TikTok accepts JPEG and WebP photos only (${i.name || 'image'} is ${i.mime}).`);
+      if (i.size > L.photoMaxBytes) errors.push(`TikTok photos must be under 20 MB (${i.name || 'image'} is ${mb(i.size)}).`);
+      if (i.width && i.height && Math.min(i.width, i.height) > 1080) warnings.push(`TikTok takes photos up to 1080p; ${i.name || 'an image'} is ${i.width}×${i.height} and may be refused.`);
+    }
+    if (images.length && !videos.length && charCount(s.title) > L.photoTitleMax) errors.push(`TikTok photo titles are limited to ${L.photoTitleMax} characters.`);
+    if (!draft) {
+      const pl = s.privacy_level || '';
+      if (!pl) errors.push('Choose who can view this TikTok post.');
+      else if (!TIKTOK_PRIVACY.some(([v]) => v === pl)) errors.push('privacy_level must be PUBLIC_TO_EVERYONE, MUTUAL_FOLLOW_FRIENDS, FOLLOWER_OF_CREATOR or SELF_ONLY.');
+      if (s.disclose && !s.brand_organic && !s.brand_content) errors.push('You need to indicate if your content promotes yourself, a third party, or both.');
+      if (s.disclose && s.brand_content && pl === 'SELF_ONLY') errors.push('Branded content visibility cannot be set to private.');
+    }
+    if (s.cover_timestamp_ms !== undefined && s.cover_timestamp_ms !== null && !(Number.isInteger(s.cover_timestamp_ms) && s.cover_timestamp_ms >= 0)) errors.push('cover_timestamp_ms must be a whole number of milliseconds.');
+    if (images.length && !videos.length) warnings.push('TikTok downloads photos from PUBLIC_URL: its domain must be verified in your TikTok app (URL properties).');
+    if (draft) warnings.push('Sent to the TikTok inbox as a draft: finish and post it in the TikTok app.');
+  }
   return { errors, warnings };
 }
 
@@ -300,6 +343,10 @@ export function describeKind(provider, media = [], settings = {}) {
     if (media.length > 1) return `${media.length}-image post`;
     if (media.length === 1) return 'Image post';
     return settings.url ? 'Article (link) post' : 'Text post';
+  }
+  if (provider === 'tiktok') {
+    const base = videos ? 'Video' : media.length > 1 ? `Photo post (${media.length})` : media.length ? 'Photo post' : 'Post';
+    return settings.mode === 'draft' ? `${base} draft (TikTok inbox)` : base;
   }
   if (type === 'story') return media.length > 1 ? `${media.length} stories` : 'Story';
   if (media.length > 1) return `Carousel (${media.length})`;

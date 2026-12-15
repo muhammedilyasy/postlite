@@ -1,6 +1,6 @@
 # postlite
 
-A small, self-hosted social media scheduler for YouTube, Facebook Pages, Instagram, LinkedIn and X that you can drive from the web UI, a REST API, MCP or the command line.
+A small, self-hosted social media scheduler for YouTube, Facebook Pages, Instagram, LinkedIn, X and TikTok that you can drive from the web UI, a REST API, MCP or the command line.
 
 postlite runs as one Node.js process with a SQLite file (about 70 MB of RAM, no runtime dependencies, no Docker), or entirely on Cloudflare's free plan (Workers, D1, R2 and Cron Triggers). Both builds share the same core.
 
@@ -16,7 +16,7 @@ The screenshots come from a local demo instance with made-up accounts.
 
 ## Features
 
-- **Publishing** to YouTube (videos and Shorts), Facebook Pages (posts, photos, video, Reels, Stories), Instagram (posts, carousels, Reels, Stories), LinkedIn profiles and Company Pages (text, images, video, PDF documents) and X (posts, threads, media).
+- **Publishing** to YouTube (videos and Shorts), Facebook Pages (posts, photos, video, Reels, Stories), Instagram (posts, carousels, Reels, Stories), LinkedIn profiles and Company Pages (text, images, video, PDF documents), X (posts, threads, media) and TikTok (videos, photo posts, inbox drafts).
 - **Calendar** with day, week, month and list views and drag-and-drop rescheduling.
 - **Composer** with one caption plus per-channel overrides and settings, validation against each platform's limits, previews, threads, a first comment, an emoji picker, signatures and templates.
 - **Brands**: named sets of channels, for example one brand's YouTube, Instagram, Facebook and X. Pick a brand to select all of its channels, and filter posts, the calendar and analytics by brand.
@@ -42,6 +42,7 @@ postlite publishes through developer apps that you create on each platform. Some
 | LinkedIn profile | LinkedIn app with Share on LinkedIn and Sign In with OpenID Connect | No | No | Tokens last 60 days, then you reconnect. [Guide](docs/setup/linkedin.md) |
 | LinkedIn Company Page | The same LinkedIn app | No | Yes, for the Community Management API | Also needed for first comments and analytics. [Guide](docs/setup/linkedin.md) |
 | X | X developer app (OAuth 2.0) | Yes, pay-per-use API credits | No | Every request is billed, so postlite keeps reads to a minimum. [Guide](docs/setup/x.md) |
+| TikTok | TikTok app with Login Kit and the Content Posting API (Direct Post) | No | Yes, to post publicly (Content Posting API audit) | Until the audit, posts are "Only me". Photo posts need your domain verified with TikTok. [Guide](docs/setup/tiktok.md) |
 
 Enter credentials in **Settings → Platform apps** (stored encrypted) or set them in `.env` as a fallback. That page shows the exact redirect URIs for your instance. The guides are also served by your instance at `/docs/setup/`.
 

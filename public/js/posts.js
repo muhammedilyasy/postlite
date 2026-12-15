@@ -13,8 +13,8 @@ const fmtTime = fmtDateTime;
 // Filter bar (Render-style): compact dropdown buttons in a row, applied filters as removable chips.
 // State lives in the URL hash (#/posts?platform=youtube,x&status=failed&type=video&date=last7&q=…),
 // so a filtered view survives reload and can be shared.
-const PLATFORM_LABEL = { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram', x: 'X', linkedin: 'LinkedIn' };
-const PROVIDER_PLATFORM = { youtube: 'youtube', facebook: 'facebook', instagram: 'instagram', 'instagram-standalone': 'instagram', x: 'x', linkedin: 'linkedin', 'linkedin-page': 'linkedin' };
+const PLATFORM_LABEL = { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram', x: 'X', linkedin: 'LinkedIn', tiktok: 'TikTok' };
+const PROVIDER_PLATFORM = { youtube: 'youtube', facebook: 'facebook', instagram: 'instagram', 'instagram-standalone': 'instagram', x: 'x', linkedin: 'linkedin', 'linkedin-page': 'linkedin', tiktok: 'tiktok' };
 const STATUS_OPTS = [['scheduled', 'Scheduled'], ['published', 'Published'], ['failed', 'Failed'], ['pending_approval', 'Pending approval'], ['draft', 'Draft'], ['publishing', 'Publishing']];
 const TYPE_OPTS = [['video', 'Video'], ['image', 'Image'], ['text', 'Text'], ['carousel', 'Carousel'], ['story', 'Story'], ['reel', 'Reel'], ['short', 'Short'], ['thread', 'Thread'], ['document', 'Document']];
 const DATE_OPTS = [['', 'Any time'], ['next7', 'Next 7 days'], ['next30', 'Next 30 days'], ['last7', 'Last 7 days'], ['last30', 'Last 30 days'], ['custom', 'Custom range']];

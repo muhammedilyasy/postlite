@@ -302,11 +302,42 @@ test('X and LinkedIn on Workers: connect, X thread + chunked video, LinkedIn vid
   assert.equal(lia.status, 200, lia.text);
 });
 
+test('TikTok on Workers: connect, creator info, chunked video Direct Post, photo post pulled from R2, inbox draft, analytics', { skip }, async () => {
+  const r = await oauthRoundTrip('tiktok');
+  assert.equal(r.status, 200, await r.text());
+  const list = (await w.api('GET', '/accounts', { key: admin })).json.accounts;
+  acct.tiktok = list.find((a) => a.provider === 'tiktok').id;
+  const ci = await w.api('GET', `/accounts/${acct.tiktok}/tiktok-creator-info`, { key: admin });
+  assert.equal(ci.status, 200, ci.text);
+  assert.ok(ci.json.creator.privacy_level_options.includes('SELF_ONLY'));
+  const create = (settings, media, content) => w.api('POST', '/posts', { key: admin, body: { content, media_ids: media, targets: [{ account_id: acct.tiktok, settings }], mode: 'now' }, label: 'REST create_post' });
+  const rs = [
+    await create({ privacy_level: 'PUBLIC_TO_EVERYONE', allow_comment: true }, [video.id], 'cf tiktok video'),
+    await create({ privacy_level: 'SELF_ONLY', title: 'cf photos' }, [img1.id, img2.id], 'cf tiktok photos'),
+    await create({ mode: 'draft' }, [video.id], 'cf tiktok draft'),
+  ];
+  for (const x of rs) assert.equal(x.status, 200, x.text);
+  const ids = rs.map((x) => x.json.post.id);
+  await w.cronUntil(async () => (await Promise.all(ids.map(posts))).every((p) => p.status === 'published' || p.status === 'failed'), { label: 'cron publish step (tiktok)' });
+  for (const p of await Promise.all(ids.map(posts))) assert.equal(p.status, 'published', `${p.content}: ${p.targets[0].error}`);
+  const tt = w.fake.state.published.filter((p) => p.platform === 'tiktok');
+  const vid = tt.find((p) => p.kind === 'video' && p.mode === 'direct');
+  assert.equal(vid.data.received, VIDEO_BYTES, 'whole video uploaded from R2');
+  const photo = tt.find((p) => p.kind === 'photo');
+  assert.equal(photo.data.pullFailed, false, 'TikTok could download the photos from the Worker');
+  assert.ok(tt.some((p) => p.mode === 'inbox'));
+  const sync = await w.api('POST', '/analytics/sync', { key: admin, body: { account_id: acct.tiktok } });
+  assert.equal(sync.status, 200, sync.text);
+  await w.cronUntil(async () => !!(await w.api('GET', `/analytics/accounts/${acct.tiktok}`, { key: admin })).json.sync?.last_sync_at, { label: 'cron analytics (tiktok)' });
+  const ta = (await w.api('GET', `/analytics/accounts/${acct.tiktok}`, { key: admin })).json;
+  assert.ok(ta.summary.followers.value >= 1200);
+});
+
 test('REST parity: OpenAPI, platforms, calendar, base64 cap, audit log', { skip }, async () => {
   const spec = await (await fetch(`${w.base}/api/v1/openapi.json`)).json();
   assert.ok(spec.paths['/api/v1/media/uploads']);
   const plats = await w.api('GET', '/platforms', { key: admin, label: 'REST list_platforms' });
-  assert.equal(plats.json.platforms.length, 7);
+  assert.equal(plats.json.platforms.length, 8);
   const cal = await w.api('GET', '/calendar', { key: admin, label: 'REST get_calendar' });
   assert.equal(cal.status, 200);
   const list = await w.api('GET', '/posts?limit=50', { key: admin, label: 'REST list_posts (50)' });

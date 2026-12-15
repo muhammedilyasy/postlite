@@ -38,7 +38,7 @@ export async function renderAccounts(root, params = {}) {
       h('td', { class: 'w-act' }, h('div', { class: 'row gap end' },
         a.status !== 'active' ? h('a', { class: 'btn small primary', href: `/oauth/${a.provider}/start?reconnect=${a.id}` }, 'Reconnect') : null,
         h('button', { class: 'icon-btn', 'aria-label': `Actions for ${a.name}`, 'aria-haspopup': 'menu', onclick: menuFor(a) }, icon('more', 16)))))))))
-    : h('div', { class: 'card' }, emptyState({ icon: 'accounts', title: 'No accounts connected', body: 'Connect a YouTube channel, Facebook Page, Instagram, X or LinkedIn account below.' }));
+    : h('div', { class: 'card' }, emptyState({ icon: 'accounts', title: 'No accounts connected', body: 'Connect a YouTube channel, Facebook Page, Instagram, X, LinkedIn or TikTok account below.' }));
 
   mount(root,
     pageHeader({ title: 'Accounts', sub: 'Channels, Pages and profiles postlite can publish to.', actions: h('a', { class: 'btn', href: '#/settings/apps' }, icon('apps', 15), 'Platform apps') }),
@@ -60,6 +60,7 @@ function connectList(providers) {
     { kind: 'instagram', name: 'Instagram', desc: 'Posts, carousels, Reels and Stories on a Business or Creator account', opts: [by.instagram, by['instagram-standalone']] },
     { kind: 'x', name: 'X', desc: 'Posts, threads, photos and video on your X account', opts: [by.x] },
     { kind: 'linkedin', name: 'LinkedIn', desc: 'Posts, images, video and PDF documents on your profile or a Company Page', opts: [by.linkedin, by['linkedin-page']] },
+    { kind: 'tiktok', name: 'TikTok', desc: 'Videos and photo posts on your TikTok account, or drafts sent to your TikTok inbox', opts: [by.tiktok] },
   ].filter((r) => r.opts.some(Boolean));
   const optLabel = (p) => ({ instagram: 'Through a Facebook Page', 'instagram-standalone': 'With Instagram login', linkedin: 'My profile', 'linkedin-page': 'A Company Page I admin' }[p.provider] || p.label);
   const action = (r) => {

@@ -976,3 +976,16 @@ code.uri, .uri-row code.uri { border: 0; font: 12.5px var(--mono); word-break: b
 .notif-empty { padding: 14px 10px; color: var(--text-2); font-size: 13px; max-width: 330px; }
 @media (max-width: 560px) { .bell-btn { width: 30px; height: 30px; } }
 .switch input:disabled + span { opacity: .45; cursor: not-allowed; }
+
+/* Composer: TikTok settings (creator line, disclosure) + vertical preview with the caption over the video */
+.tt-creator { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.tt-creator .notice { flex: 1; }
+.tt-av { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; flex: none; }
+.tt-disclose { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding: 10px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface-2); }
+.tt-disclose .block { display: block; font-weight: 400; }
+.tt-consent a { color: var(--accent-text); }
+.preview.tt { position: relative; max-width: 260px; margin: 0 auto; background: #000; }
+.preview.tt .pv-media { aspect-ratio: 9 / 16; max-height: 460px; }
+.preview.tt .tt-over { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 10px 10px; color: #fff; background: linear-gradient(transparent, rgba(0, 0, 0, .75)); font-size: 12px; pointer-events: none; }
+.preview.tt .tt-over .pv-cap { padding: 2px 0 0; color: #fff; }
+.preview.tt .tt-title { font-weight: 600; margin-top: 2px; }

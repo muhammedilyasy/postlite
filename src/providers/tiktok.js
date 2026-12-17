@@ -113,7 +113,9 @@ async function statusOf(ctx, publishId) {
 }
 
 async function tokenRequest(cfg, form) {
-  const t = await request(api(cfg, '/v2/oauth/token/'), { classifier: classifyTikTok, form: { client_key: cfg.tiktok.clientKey, client_secret: cfg.tiktok.clientSecret, ...form } });
+  // TikTok rejects "application/x-www-form-urlencoded;charset=UTF-8" (what fetch sets for a URLSearchParams body) with
+  // invalid_request "The request parameters are malformed.", so the bare type is set here.
+  const t = await request(api(cfg, '/v2/oauth/token/'), { classifier: classifyTikTok, headers: { 'content-type': 'application/x-www-form-urlencoded' }, form: { client_key: cfg.tiktok.clientKey, client_secret: cfg.tiktok.clientSecret, ...form } });
   if (t.error && typeof t.error === 'string') { const c = classifyTikTok(t, 400); throw new ProviderError(c.kind, c.message, { body: t, code: c.code }); }
   if (!t.access_token) throw new ProviderError('permanent', 'TikTok did not return an access token.', { body: t });
   const now = Date.now();

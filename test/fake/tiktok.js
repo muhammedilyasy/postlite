@@ -48,6 +48,8 @@ export function makeTikTokHandler(state, getBase) {
 
   async function token(req, res, body) {
     const a = state.apps.tiktok;
+    // Like the real endpoint: any Content-Type other than the bare form type (e.g. with ";charset=UTF-8") is rejected, with HTTP 200.
+    if (String(req.headers['content-type'] || '').trim().toLowerCase() !== 'application/x-www-form-urlencoded') return json(res, 200, { error: 'invalid_request', error_description: 'The request parameters are malformed.', log_id: 'fake' });
     if (body.client_key !== a.id || body.client_secret !== a.secret) return json(res, 401, { error: 'invalid_client', error_description: 'Client key or secret is incorrect.', log_id: 'fake' });
     if (body.grant_type === 'client_credentials') return json(res, 200, { access_token: 'clt.fake', expires_in: 7200, token_type: 'Bearer' });
     if (body.grant_type === 'authorization_code') {

@@ -385,7 +385,7 @@ const TESTERS = {
   // TikTok: client_credentials returns a client token only when the key and secret match.
   async tiktok(cfg, { id, secret }) {
     try {
-      const r = await request(`${cfg.urls.tiktokApi}/v2/oauth/token/`, { form: { client_key: id, client_secret: secret, grant_type: 'client_credentials' }, ...timeout(cfg) });
+      const r = await request(`${cfg.urls.tiktokApi}/v2/oauth/token/`, { headers: { 'content-type': 'application/x-www-form-urlencoded' }, form: { client_key: id, client_secret: secret, grant_type: 'client_credentials' }, ...timeout(cfg) });
       if (r.access_token) return { ok: true, verified: true, message: 'Client key and secret accepted by TikTok. Scopes, Direct Post and the redirect URI are checked on first connect.' };
       const msg = [r.error, r.error_description].filter(Boolean).join(' — ') || 'no access token returned';
       if (/client/i.test(msg)) return { ok: false, verified: true, message: `TikTok rejected the client: ${msg}` };

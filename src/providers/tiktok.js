@@ -143,6 +143,8 @@ async function userInfo(cfg, token, scopes) {
 export function chunkPlan(size, preferred = 10 * MB) {
   if (size < MIN_CHUNK) return { chunk: size, count: 1 };
   let chunk = Math.max(MIN_CHUNK, Math.min(MAX_CHUNK, preferred));
+  // A video no bigger than one chunk goes up whole: chunk_size must never exceed video_size (TikTok: "The chunk size is invalid").
+  if (size <= chunk) return { chunk: size, count: 1 };
   if (Math.floor(size / chunk) > MAX_CHUNKS) chunk = Math.ceil(size / MAX_CHUNKS);
   if (size > MAX_CHUNK && Math.floor(size / chunk) < 2) chunk = Math.ceil(size / 2); // over 64 MB: at least two chunks
   return { chunk, count: Math.max(1, Math.floor(size / chunk)) };

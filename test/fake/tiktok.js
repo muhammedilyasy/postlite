@@ -68,6 +68,7 @@ export function makeTikTokHandler(state, getBase) {
     const size = Number(si.video_size), chunk = Number(si.chunk_size), count = Number(si.total_chunk_count);
     if (!size || !chunk || !count) return 'video_size, chunk_size and total_chunk_count are required';
     if (size < 5 * MB) return chunk === size && count === 1 ? null : 'videos under 5 MB are uploaded as one chunk';
+    if (chunk > size) return 'The chunk size is invalid';
     if (chunk < 5 * MB || chunk > 64 * MB) return 'chunk_size must be 5–64 MB';
     if (count !== Math.floor(size / chunk)) return 'total_chunk_count must be floor(video_size / chunk_size)';
     if (size - chunk * (count - 1) > 128 * MB) return 'last chunk over 128 MB';

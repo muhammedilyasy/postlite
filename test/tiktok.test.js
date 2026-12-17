@@ -28,6 +28,8 @@ async function publish(content, { media = [], settings = PUBLIC } = {}) {
 
 test('chunk plan follows TikTok\'s media transfer rules', () => {
   assert.deepEqual(chunkPlan(3 * MB), { chunk: 3 * MB, count: 1 }); // under 5 MB: one chunk
+  assert.deepEqual(chunkPlan(7763304), { chunk: 7763304, count: 1 }); // 5 MB up to the preferred chunk: one whole chunk, never chunk_size > video_size
+  assert.deepEqual(chunkPlan(5 * MB), { chunk: 5 * MB, count: 1 });
   assert.deepEqual(chunkPlan(50000123, 10000000), { chunk: 10000000, count: 5 }); // docs example: last chunk 10,000,123 bytes
   assert.deepEqual(chunkPlan(21 * MB, 10 * MB), { chunk: 10 * MB, count: 2 });
   assert.deepEqual(chunkPlan(12 * MB, 1 * MB), { chunk: 5 * MB, count: 2 }); // never below 5 MB
